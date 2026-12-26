@@ -82,7 +82,7 @@ export class CarView {
     this.spec = spec; this.flames = [];
     for (const [r, l, c] of [[0.2, 1.5, '#ff8a1c'], [0.1, 0.95, '#fff3c4']]) { // boost flame: two nested cones behind the car
       const m = new THREE.Mesh(new THREE.ConeGeometry(r, l, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -l / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
-      m.position.set(0, 0.36, -spec.wb / 2 - 0.86); m.visible = false; this.body.add(m); this.flames.push(m);
+      m.position.set(0, spec.pipe || 0.36, -spec.wb / 2 - 0.86); m.visible = false; this.body.add(m); this.flames.push(m);
     }
   }
   restyle({ color, number }) { this.paint.color.set(color); this.decal.map.dispose(); this.decal.map = numberTex(number); }

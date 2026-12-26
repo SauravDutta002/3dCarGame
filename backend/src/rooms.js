@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 
 export const MAP_IDS = ['dustbone', 'greenmoor', 'rainwood', 'pinefall', 'whitepass', 'frostlake', 'northlight', 'stormgap'];
-export const CAR_IDS = ['kestrel', 'otter', 'badger', 'pip', 'heron', 'lynx', 'mule', 'locust'];
+export const CAR_IDS = ['kestrel', 'otter', 'badger', 'pip', 'heron', 'lynx', 'mule', 'locust', 'vortex', 'condor', 'goliath', 'hornet', 'comet', 'scrapjaw'];
 export const MAX_PLAYERS = 8;
 const COUNTDOWN = 5500, FINISH_WINDOW = 60000, RESULTS_TIME = 15000, MIN_LAP = 45000;
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

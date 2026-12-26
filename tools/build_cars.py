@@ -414,7 +414,130 @@ def locust():
     disc('SteerW',(.24,.42,.92),.15,.03,'Trim',n=12); aerial(-.5,-.55,1.45); tube('Whip',(-.4,-1.4,.85),(-.45,-1.5,2.2),.008,'Trim',4); box('Flag',(-.45,-1.65,2.12),(.01,.3,.17),'Signal',0,False)
     return dict(axles=ax,track=.88,wheel=(r,.31,8,'wide'))
 
-GARAGE = dict(kestrel=(kestrel,'#b3202a'), otter=(otter,'#5c6350'), badger=(badger,'#3f62a3'), pip=(pip,'#2f7a5c'), heron=(heron,'#c9a25a'), lynx=(lynx,'#2b4fa8'), mule=(mule,'#c4622d'), locust=(locust,'#d9a419'))
+def spike(base, d, r=.04, mat='Chrome', n=6):
+    a = Vector(base); d = Vector(d); k = d.normalized(); s = k.orthogonal().normalized(); t = k.cross(s)
+    mesh('Spike', [tuple(a+s*math.cos(6.2832*i/n)*r+t*math.sin(6.2832*i/n)*r) for i in range(n)]+[tuple(a+d)], [(i,(i+1)%n,n) for i in range(n)]+[tuple(range(n))[::-1]], mat, ink=False)
+def side(name, pts, x0, x1, mat, bevel=.02):
+    """Side profile (u, z) extruded from x0 to x1, on both sides of the car. x0 = -x1 makes one central slab."""
+    n = len(pts); out = []
+    for s in ((1,) if x0 == -x1 else (1,-1)):
+        vs = [(s*x0,u,z) for u,z in pts]+[(s*x1,u,z) for u,z in pts]
+        out.append(mesh(name, vs, [(i,(i+1)%n,n+(i+1)%n,n+i) for i in range(n)]+[tuple(range(n))[::-1], tuple(range(n,2*n))], mat, bevel=bevel))
+    return out
+def blower(u, z, w=.4, scoop=True):
+    box('BlowBase',(0,u,z+.05),(w*1.1,.62,.12),'Trim',.01); box('BlowCase',(0,u,z+.2),(w*.82,.54,.2),'Chrome',.03)
+    for i in range(4): box('BlowRib',(0,u-.2+i*.13,z+.2),(w*.88,.03,.22),'Trim',0,False)
+    disc('PulleyA',(0,u+.32,z+.2),.1,.06,'Chrome',n=14); disc('PulleyB',(0,u+.32,z-.02),.08,.06,'Chrome',n=14); box('Belt',(0,u+.32,z+.09),(.15,.035,.2),'Rubber',0,False)
+    if scoop: box('Hat',(0,u+.02,z+.4),(w*.95,.42,.17),'Trim',.03,taper=.85); [disc('Eye',(x,u+.23,z+.4),.055,.05,'Signal',n=12) for x in (-.12,0,.12)]
+
+def vortex():
+    ax=(-1.25,1.35); r=.345
+    body([(-2.08,.86,.42,.88,.98,.95),(-1.95,.95,.28,.9,1.0,.93),(-1.25,.97,.22,.9,1.0,.88),(-.65,.89,.2,.82,.93,.92),(.7,.87,.2,.77,.87,.93),(1.35,.94,.22,.76,.81,.86),(2.05,.88,.24,.53,.58,.9),(2.3,.78,.3,.43,.46,.92)],(.0,.2),ax,r,.29,.84,mats=('Paint','Trim','Trim'))
+    flares(ax,r,.92,.045,'Paint',.04); cabin(-1.15,-.5,.0,1.18,.87,1.2,.76,.52,[(.3,.8)],roof='Trim')
+    sym(box,'Lamp',(.6,2.0,.6),(.34,.1,.035),'Headlight',.004,tilt=-.3); sym(box,'LampB',(.66,2.26,.4),(.18,.05,.03),'Headlight',.002)
+    box('Splitter',(0,2.26,.24),(1.72,.3,.035),'Trim',.006); box('NoseVent',(0,1.66,.735),(.8,.26,.02),'Trim',.004,tilt=-.3)
+    side('Intake',[(-.98,.42),(-.98,.8),(-.62,.72),(-.3,.46)],.86,.925,'Trim',.01); side('Strake',[(-.95,.6),(-.95,.64),(-.35,.52),(-.35,.48)],.9,.945,'Paint',.004)
+    for i in range(5): box('Louvre',(0,-1.14-i*.17,1.09-i*.02),(1.02-i*.05,.13,.025),'Trim',.004,tilt=-.3)
+    side('Buttress',[(-1.95,.98),(-.6,.92),(-.62,1.13),(-1.2,1.08)],.55,.66,'Paint',.012)
+    box('TailBar',(0,-2.09,.86),(1.6,.04,.05),'Taillight',.004); box('Mesh',(0,-2.085,.7),(1.44,.04,.2),'Trim',.006); box('Diffuser',(0,-2.12,.34),(1.5,.26,.16),'Trim',.01)
+    for x in (-.5,-.25,.25,.5): box('Fin',(x,-2.2,.3),(.025,.24,.2),'Paint',.002,False)
+    for x in (-.13,.13): exhaust(x,-2.13,.62,.075)
+    wing(-2.02,1.42,1.84,.34,.52,.98,'Trim',-.14); mirrors(.76,.72,.98,'Trim'); door_decal(.885,.1,.52,.36); flaps(ax[0],.86,r); pods(1.94,.69,(-.24,-.08,.08,.24),.065)
+    return dict(axles=ax,track=.84,wheel=(r,.29,5,'star','Trim'))
+
+def condor():
+    ax=(-1.42,1.46); r=.365
+    body([(-2.42,.82,.44,.88,1.0,.94),(-2.28,.9,.3,.92,1.04,.92),(-1.42,.95,.26,.94,1.05,.87),(-.85,.87,.24,.88,.98,.92),(.7,.87,.24,.88,.97,.93),(1.46,.94,.26,.89,.96,.89),(2.25,.9,.3,.83,.89,.92),(2.46,.85,.42,.8,.84,.94)],(.0,.12),ax,r,.3,.82,mats=('Paint','Paint2','Trim'))
+    flares(ax,r,.9,.05,'Paint',.04); cabin(-2.0,-.8,-.05,.72,.98,1.39,.77,.62,[(.36,.63),(.66,.92)])
+    box('Mouth',(0,2.46,.63),(1.6,.04,.26),'Trim',.01); [sym(disc,'Lamp',(x,2.48,.64),.09,.05,'Headlight',n=16) for x in (.7,.49)]
+    for i in range(3): box('Bar',(0,2.49,.55+i*.08),(.74,.02,.016),'Chrome',0,False)
+    bumper(2.47,.86,.42,.1,.12,'Chrome'); bumper(-2.43,.84,.46,.12,.12,'Chrome')
+    box('TailPanel',(0,-2.42,.78),(1.5,.04,.2),'Trim',.01); [sym(box,'Tail',(x,-2.44,.78),(.12,.04,.14),'Taillight',.006) for x in (.66,.5,.34)]
+    box('Duck',(0,-2.36,1.1),(1.66,.26,.05),'Paint',.012,tilt=-.38)
+    for x in (-.31,.31):
+        for a,za,b,zb in ((.8,.972,1.44,.965),(1.48,.965,2.23,.897)): pane('Stripe',((x-.1,a,za),(x+.1,a,za),(x+.1,b,zb),(x-.1,b,zb)),0,1,0,1,'Paint2',.01)
+    blower(1.36,.95); mirrors(.78,.58,1.05,'Chrome'); flaps(ax[0],.84,r); handles(.87,-.35,.84); door_decal(.87,.15,.62,.44)
+    for s in (1,-1):
+        tube('SidePipe',(s*.94,.95,.3),(s*.94,-.88,.3),.06,'Chrome',10,True)
+        for i in range(3): tube('Header',(s*.8,.94-i*.2,.42),(s*.94,.8-i*.2,.31),.035,'Chrome',7)
+    return dict(axles=ax,track=.82,wheel=(r,.32,5,'star','Chrome'))
+
+def goliath():
+    ax=(-1.32,1.36); r=.62
+    body([(-2.25,.85,1.12,1.52,1.6,.96),(-2.12,.9,1.02,1.54,1.62,.95),(-1.32,.92,1.0,1.54,1.62,.95),(-.6,.88,.98,1.54,1.62,.95),(.75,.88,.98,1.53,1.61,.95),(1.36,.92,1.0,1.5,1.57,.93),(2.02,.9,1.02,1.42,1.48,.92),(2.16,.85,1.06,1.39,1.43,.94)],(.6,.78),ax,r,.5,1.02,bed=(-2.1,-.7,.74,1.28,1.62),mats=('Paint','Signal','Trim'))
+    flares(ax,r,.9,.1,'Trim',.05); cabin(-.6,-.46,.3,.88,1.61,2.14,.8,.68,[(.1,.86)])
+    sym(box,'Lamp',(.62,2.165,1.35),(.34,.05,.1),'Headlight',.008); box('Jaw',(0,2.17,1.18),(1.5,.05,.2),'Trim',.01)
+    for i in range(9): x=-.64+i*.16; spike((x,2.2,1.275),(0,.03,-.11),.065,'Paint2',4)
+    for i in range(8): x=-.56+i*.16; spike((x,2.2,1.085),(0,.03,.1),.06,'Paint2',4)
+    face_rear(-2.25,.87,1.36,(.13,.24),True); bumper(-2.26,.84,1.1,.14,.14,'Chrome'); bumper(2.16,.85,1.02,.1,.12,'Chrome',plate=0)
+    for s in (1,-1):
+        tube('Rail',(s*.36,-2.05,.92),(s*.36,2.0,.92),.055,'Paint2',8,True)
+        for u in ax:
+            for d in (-.24,.24): tube('Shock',(s*.62,u+d*.6,.66),(s*.44,u+d,1.12),.055,'Signal',8,True); tube('ShockT',(s*.6,u+d*.63,.7),(s*.54,u+d*.75,.86),.075,'Chrome',8)
+            tube('Link',(s*.5,u,.55),(s*.3,u-math.copysign(.95,u),.86),.04,'Paint2',7)
+    for u in ax: tube('Axle',(-.84,u,r),(.84,u,r),.085,'Trim',10); disc('Diff',(0,u,r),.19,.3,'Chrome',n=12)
+    for s in (1,-1):
+        for j in (0,1): tube('Stack',(s*(.6-j*.17),-.84,1.35),(s*(.6-j*.17),-.88,2.42+j*.1),.06,'Chrome',10,True)
+        tube('Hoop',(s*.66,-1.15,1.5),(s*.56,-1.05,2.2),.04,'Trim',8,True); tube('HoopB',(s*.56,-1.05,2.2),(s*.7,-2.0,1.6),.04,'Trim',8,True)
+    tube('HoopT',(-.56,-1.05,2.2),(.56,-1.05,2.2),.04,'Trim',8,True); pods(-.02,2.26,(-.48,-.24,0,.24,.48),.1); blower(1.3,1.55,.42)
+    mirrors(.82,.7,1.74,'Trim'); handles(.88,-.25,1.44); door_decal(.88,.2,1.24,.42); aerial(-.6,-2.05,1.62)
+    return dict(axles=ax,track=1.02,wheel=(r,.5,8,'wide','Signal'))
+
+def hornet():
+    ax=(-1.18,1.2); r=.35
+    body([(-1.9,.88,.42,.9,1.02,.95),(-1.78,.95,.28,.92,1.04,.94),(-1.18,.97,.24,.92,1.04,.92),(-.68,.86,.22,.88,.98,.94),(.68,.86,.22,.86,.95,.94),(1.2,.96,.24,.84,.91,.9),(1.84,.92,.26,.72,.78,.92),(2.0,.86,.32,.68,.73,.93)],(.18,.5),ax,r,.29,.85,mats=('Paint','Signal','Trim'))
+    flares(ax,r,.93,.06,'Paint',.06); cabin(-1.35,-.95,.12,.86,.97,1.42,.77,.62,[(.2,.52),(.56,.9)])
+    face_front(2.0,.86,.6,(.24,.14)); face_rear(-1.9,.88,.8,(.3,.2)); box('Mesh',(0,-1.91,.8),(.9,.04,.24),'Trim',.006); bumper(1.98,.9,.38,.18,.14); bumper(-1.9,.88,.46,.14)
+    box('Splitter',(0,2.06,.25),(1.84,.3,.035),'Trim',.006)
+    box('Pod',(0,1.98,.86),(1.16,.16,.26),'Paint',.03); pods(2.09,.86,(-.42,-.14,.14,.42),.115)
+    wing(-1.75,1.62,1.84,.36,.6,1.03,'Paint',-.16); box('Wing2',(0,-1.8,1.36),(1.5,.24,.03),'Signal',.004,tilt=-.2)
+    for u in (-1.62,-1.45,-1.28): box('Louvre',(0,u,1.13+.18*(u+1.62)),(1.02,.1,.025),'Trim',.004,tilt=-.25)
+    side('Ear',[(-1.25,1.0),(-1.25,1.34),(-.98,1.36),(-.72,1.02)],.74,.88,'Paint',.02); sym(box,'EarHole',(.81,-.93,1.2),(.1,.2,.2),'Trim',.004,False,tilt=.6)
+    box('RoofScoop',(0,-.25,1.5),(.44,.5,.1),'Trim',.02,taper=.8); box('HoodVent',(0,1.32,.92),(.8,.28,.02),'Trim',.004,tilt=-.15)
+    sym(box,'Canard',(.96,1.9,.52),(.14,.2,.02),'Trim',0,tilt=.25); mirrors(.79,.66,1.03); flaps(ax[0],.87,r,'Signal'); flaps(ax[1],.87,r,'Signal')
+    [exhaust(x,-1.98,.33,.055) for x in (-.5,-.38)]; aerial(.3,-.75,1.45); handles(.86,-.4,.8); door_decal(.86,.12,.62,.44)
+    return dict(axles=ax,track=.85,wheel=(r,.29,8,'thin','Signal'))
+
+def comet():
+    ax=(-1.4,1.46); r=.345
+    body([(-2.25,.6,.32,.6,.68,.9),(-1.4,.62,.22,.66,.76,.85),(-.6,.64,.18,.64,.74,.88),(.6,.64,.18,.6,.7,.88),(1.46,.62,.2,.52,.6,.85),(2.1,.6,.22,.38,.44,.85),(2.35,.5,.24,.32,.35,.9)],(.0,.02),(),r,.29,.8)
+    F=side('FenderF',[(.62,.3),(.62,.52),(.95,.78),(1.3,.86),(1.6,.84),(2.05,.58),(2.32,.32),(2.32,.26)],.58,.98,'Paint'); R=side('FenderR',[(-2.3,.42),(-2.3,.8),(-1.8,.9),(-1.35,.9),(-.9,.74),(-.55,.52),(-.55,.3)],.58,.98,'Paint')
+    for obs,u in ((F,ax[1]),(R,ax[0])):
+        for ob,s in zip(obs,(1,-1)): cut(ob, disc('cut',(s*.87,u,r),r+.055,.46,'Trim',n=22,axis='x',reg=False))
+    side('Sidepod',[(-.7,.2),(-.7,.52),(.1,.5),(.66,.38),(.66,.2)],.6,.94,'Paint2'); side('PodDuct',[(.2,.26),(.2,.44),(.69,.35),(.69,.24)],.66,.88,'Trim',.004)
+    cabin(-1.0,-.35,.12,1.02,.7,1.1,.52,.34,[(.36,.86)])
+    side('SharkFin',[(-2.2,.68),(-2.2,1.2),(-1.7,1.2),(-.45,1.1),(-.45,.9),(-1.2,.72)],-.016,.016,'Paint2',.002)
+    box('Snorkel',(0,-.3,1.17),(.24,.42,.12),'Trim',.02,taper=.8)
+    sym(box,'Lamp',(.78,2.06,.585),(.3,.16,.03),'Headlight',.004,tilt=-.68); sym(box,'LampY',(.78,1.86,.71),(.3,.05,.02),'Signal',.002,False,tilt=-.5)
+    box('Splitter',(0,2.3,.17),(1.92,.42,.035),'Trim',.006); box('Floor',(0,0,.19),(1.8,3.6,.03),'Trim',.004); box('Diffuser',(0,-2.24,.3),(1.8,.24,.18),'Trim',.01)
+    sym(box,'Tail',(.78,-2.31,.7),(.32,.03,.06),'Taillight',.003); sym(box,'TailV',(.93,-2.31,.6),(.04,.03,.24),'Taillight',.003)
+    wing(-2.28,1.24,1.94,.36,.4,.7,'Paint',-.14);
+    sym(box,'Mirror',(.84,1.16,.96),(.18,.1,.09),'Paint2',.02); sym(box,'MirrorP',(.8,1.16,.88),(.02,.05,.14),'Trim',0,False); exhaust(.42,-2.3,.5,.06); exhaust(-.42,-2.3,.5,.06); aerial(.12,-.2,1.12); door_decal(.942,-.2,.36,.4,.28)
+    return dict(axles=ax,track=.82,wheel=(r,.29,12,'thin','Trim'))
+
+def scrapjaw():
+    ax=(-1.2,1.5); r=.43
+    body([(-1.75,.6,.55,1.0,1.1,.94),(-1.6,.66,.5,1.04,1.14,.94),(-.6,.68,.48,1.04,1.14,.94),(.45,.66,.48,1.02,1.12,.94),(.62,.56,.5,.98,1.06,.92)],(.28,.42),(),r,.34,.9,mats=('Paint','Cargo2','Trim'))
+    flares(ax[:1],r,.74,.36,'Trim',.03); cabin(-.95,-.8,.1,.42,1.12,1.5,.6,.52,[(.1,.88)],roof='Trim')
+    for s in (1,-1):
+        tube('Rail',(s*.34,-1.6,.52),(s*.3,2.05,.5),.05,'Trim',8,True); tube('ArmF',(s*.3,1.3,.5),(s*.78,1.5,.43),.035,'Chrome',7); tube('ArmF',(s*.3,1.75,.5),(s*.78,1.5,.43),.035,'Chrome',7); tube('Shock',(s*.32,1.45,.95),(s*.66,1.5,.5),.05,'Signal',8,True)
+        for i in range(4): u=1.28-i*.16; tube('Header',(s*.26,u,.82),(s*.5,u-.03,.88),.035,'Chrome',7); tube('HeaderB',(s*.5,u-.03,.88),(s*.62,u-.22,1.32),.035,'Chrome',7,True)
+        for u in (-1.55,-1.2,-.85): spike((s*1.0,u,.93 if u==-1.2 else .82),(s*.12,0,.14),.045)
+        for i in range(4): spike((s*.67,-.35+i*.22,.58),(s*.16,0,0),.035)
+        for i in range(4): tube('Grid',(s*(.62-.012*i),-.55+i*.2,1.14),(s*(.55-.006*i),-.55+i*.2,1.5),.014,'Chrome',5)
+        tube('Tusk',(s*.62,2.2,.62),(s*.5,2.62,.95),.045,'Paint2',7,True); spike((s*.5,2.62,.95),(-s*.1,.16,.2),.045,'Paint2')
+    box('Block',(0,1.05,.74),(.46,.78,.4),'Trim',.02); blower(1.05,.92,.44); box('Radiator',(0,1.68,.82),(.62,.1,.56),'Trim',.02); box('Core',(0,1.735,.82),(.5,.02,.44),'Chrome',.004); [box('Fin',(x,1.75,.82),(.02,.02,.46),'Trim',0,False) for x in (-.18,-.09,0,.09,.18)]
+    mesh('Plow',[(0,2.42,.2),(0,2.36,.72),(-.98,2.02,.24),(-.92,2.0,.66),(.98,2.02,.24),(.92,2.0,.66),(0,2.32,.2),(0,2.26,.72),(-.98,1.92,.24),(-.92,1.9,.66),(.98,1.92,.24),(.92,1.9,.66)],[(0,2,3,1),(0,1,5,4),(6,7,9,8),(6,10,11,7),(2,8,9,3),(4,5,11,10),(1,3,9,7),(1,7,11,5),(0,6,8,2),(0,4,10,6)],'Cargo2',bevel=.01)
+    for i in range(-4,5): spike((i*.2,2.4-abs(i)*.083,.44),(i*.025,.24,.02),.05)
+    for i in range(-3,4): spike((i*.14,.02,1.53),(0,.08,.15),.035)
+    sym(disc,'Lamp',(.46,1.76,.98),.11,.1,'Headlight',n=14); pods(.16,1.62,(-.3,.3),.09)
+    tube('Drum',(-.42,-1.42,1.32),(.42,-1.42,1.32),.2,'Signal',14,True); [disc('Hoop',(x,-1.42,1.32),.212,.03,'Trim',n=14,axis='x') for x in (-.2,.2)]
+    disc('Spare',(0,-1.88,.92),.34,.2,'Rubber',n=20); disc('SpareRim',(0,-1.99,.92),.18,.03,'Chrome',n=12); sym(box,'Tail',(.5,-1.77,.8),(.12,.05,.12),'Taillight',.01)
+    tube('Whip',(.5,-1.6,1.1),(.56,-1.75,2.3),.01,'Trim',4); box('Flag',(.56,-1.94,2.18),(.012,.36,.22),'Paint',0,False); door_decal(.69,.06,.8,.4,.3)
+    return dict(axles=ax,track=.9,wheel=(r,.34,6,'wide','Chrome'))
+
+GARAGE = dict(kestrel=(kestrel,'#b3202a'), otter=(otter,'#5c6350'), badger=(badger,'#3f62a3'), pip=(pip,'#2f7a5c'), heron=(heron,'#c9a25a'), lynx=(lynx,'#2b4fa8'), mule=(mule,'#c4622d'), locust=(locust,'#d9a419'),
+    vortex=(vortex,'#86b82c'), condor=(condor,'#26282c'), goliath=(goliath,'#5d3f94'), hornet=(hornet,'#efe9dc'), comet=(comet,'#1f8f9c'), scrapjaw=(scrapjaw,'#8f4a2b'))
 args = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
 os.makedirs(OUT, exist_ok=True); os.makedirs(PREV, exist_ok=True)
 for cid in ([a for a in args if a in GARAGE] or GARAGE):

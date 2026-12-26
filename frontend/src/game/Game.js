@@ -186,7 +186,7 @@ export class Game {
     const m = mix(this.prev, c), vdt = this.paused ? 0 : dt; m.land = this.view.landing || 0; this.view.landing = 0; this.view.update(m, vdt, w); this.view.root.visible = this.fly ? this.dcam === 1 : this.settings.camera !== 2;
     for (const b of this.bots) b.view.update(mix(b.prev, b.c), vdt, w); for (const e of this.ents.values()) if (e.view.root.visible) e.view.update(e, vdt, w);
     if (!this.paused) { if (!this.fly) this.trails('me', c, dt); for (const b of this.bots) this.trails(b.id, b.c, dt); for (const e of this.ents.values()) if (e.view.root.visible && !e.drone) this.trails(e.id, e, dt); }
-    if (this.fly) this.pilot(m, c, dt); else this.chase(m, c, dt); this.aimLamp(m, this.fly ? 0 : 0.75, this.fly ? 30 : 17);
+    if (this.paused) { this.orbit(m, dt); this.view.root.visible = true; } else { this.orb = undefined; if (this.fly) this.pilot(m, c, dt); else this.chase(m, c, dt); } this.aimLamp(m, this.fly ? 0 : 0.75, this.fly ? 30 : 17);
     if (this.fly) this.focus.set(m.x + Math.sin(m.yaw) * 18, w.height(m.x, m.z), m.z + Math.cos(m.yaw) * 18); else this.focus.set(m.x, m.y, m.z);
     if (!this.paused) this.sound[this.fly ? 'fly' : 'update'](c, new Map([...this.bots.map((b) => [b.id, b.c]), ...this.ents]), this.camera.position, this.scenery.look);
     if (o.kind === 'net' && now - this.sent > 48) { this.sent = now; const r = (v, k = 100) => Math.round(v * k) / k; this.hooks.send([Math.round(now), r(c.x), r(c.y), r(c.z), r(c.yaw, 1e3), r(c.pitch, 1e3), r(c.roll, 1e3), r(c.vx), r(c.vz), r(c.steer), (c.thr > 0.1 ? 1 : 0) | (c.brk > 0.1 ? 2 : 0) | (c.hand ? 4 : 0) | (c.ground ? 0 : 8) | (c.boosting ? 16 : 0), r(c.prog, 10), this.lapN, r(c.slip)]); }
@@ -213,13 +213,26 @@ export class Game {
     cam.lookAt(this.look); cam.fov += (fov + clamp(sp / 48, 0, 1) * 13 + (c.boosting ? 9 : 0) - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix();
   }
 
+  /** The corner's real shape seen from above, entry pointing up, fitted to a 100 by 86 box. */
+  bend(k) {
+    const w = this.world, i0 = Math.round((k.start - 14) / w.ds), n = Math.max(4, Math.round((k.end - k.start + 30) / w.ds)), at = (i) => ((i % w.n) + w.n) % w.n, a = at(i0), tx = w.tx[a], tz = w.tz[a], p = [];
+    for (let j = 0; j <= 22; j++) { const i = at(i0 + Math.round((j / 22) * n)), dx = w.x[i] - w.x[a], dz = w.z[i] - w.z[a]; p.push([-(dx * tz - dz * tx), -(dx * tx + dz * tz)]); }
+    const X = p.map((q) => q[0]), Y = p.map((q) => q[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), s = Math.min(100 / Math.max(1, x1 - x0), 86 / Math.max(1, y1 - y0));
+    return p.map(([x, y]) => [(x - (x0 + x1) / 2) * s, (y - (y0 + y1) / 2) * s]);
+  }
+  /** Slow walk around the car while the game is paused. */
+  orbit(m, dt) {
+    const cam = this.camera; this.orb = (this.orb ?? m.yaw + 2.5) + dt * 0.16; const d = this.fly ? 2.8 : 6.2 + this.car.spec.r * 3, x = m.x + Math.sin(this.orb) * d, z = m.z + Math.cos(this.orb) * d, side = cam.aspect > 1.2 ? d * 0.24 : 0;
+    cam.position.set(x, Math.max(m.y + (this.fly ? 0.6 : 1.5), this.world.height(x, z) + 0.5), z); this.look.set(m.x - Math.cos(this.orb) * side, m.y + (this.fly ? -0.3 : -0.35), m.z + Math.sin(this.orb) * side); cam.rotation.order = 'XYZ'; cam.lookAt(this.look); cam.fov = 48; cam.updateProjectionMatrix();
+  }
+
   standings() {
     const L = this.world.length, rows = [...(this.fly ? [] : [{ id: 'me', name: this.o.profile.name || 'You', prog: this.car.prog, fin: this.finished, me: true, car: this.o.profile.car }]), ...this.bots.map((b) => ({ id: b.id, name: b.name, prog: b.c.prog, fin: b.fin, car: b.carId })), ...[...this.ents.values()].filter((e) => !e.drone).map((e) => ({ id: e.id, name: e.name, prog: e.prog, fin: e.prog >= this.o.laps * L ? 1e9 - e.prog : 0 }))];
     return rows.sort((a, b) => (a.fin && b.fin ? a.fin - b.fin : a.fin ? -1 : b.fin ? 1 : b.prog - a.prog));
   }
   hud(now) {
     const c = this.car, w = this.world, o = this.o, s = ((c.prog % w.length) + w.length) % w.length; let next = null;
-    for (const k of w.corners) { let d = k.start - s; if (d < -(k.end - k.start) * 0.4) d += w.length; if (c.dist < 30 && d < 170 && (!next || d < next.d)) next = { d, dir: k.dir, grade: k.grade }; }
+    for (const k of w.corners) { let d = k.start - s; if (d < -(k.end - k.start) * 0.4) d += w.length; if (c.dist < 30 && d < 170 && (!next || d < next.d)) next = { d, dir: k.dir, grade: k.grade, id: k.start, line: (k.line ||= this.bend(k)) }; }
     if (this.fly) {
       let near = null; for (const t of this.cars()) { const d = Math.hypot(t.x - c.x, t.y - c.y, t.z - c.z); if (!near || d < near.d) near = { d, name: t.name }; }
       return { drone: true, mode: o.mode, kmh: Math.round(Math.hypot(c.vx, c.vy, c.vz) * 3.6), alt: Math.round(c.alt), near, tilt: c.pitch, roll: c.roll, fpv: !this.dcam, count: o.mode === 'race' ? Math.ceil((o.startAt - now) / 1000) : -9, time: o.mode === 'race' ? Math.max(0, now - o.startAt) : 0, order: o.mode === 'race' ? this.standings() : null, dots: [{ x: c.x, z: c.z, me: true }, ...this.cars().map((e) => ({ x: e.x, z: e.z }))] };

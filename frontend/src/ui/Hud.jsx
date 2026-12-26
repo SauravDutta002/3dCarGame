@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore } from '../store.js';
+import { useStore, bests } from '../store.js';
+import { MAPS } from '../sim/maps.js';
 import { tell, leaveRoom } from '../net/client.js';
 import { TrackMap, fmt, ord } from './bits.jsx';
 import { Person, Chat, MicButton } from './Room.jsx';
 
-const BEND = { 1: 'M18 54V26Q18 12 32 12T46 26V40', 2: 'M20 54V30Q20 16 34 16H48', 3: 'M22 54V36Q22 20 46 18', 4: 'M25 54V38Q26 24 44 14', 5: 'M28 54V36Q29 22 40 10', 6: 'M30 54V34Q31 20 36 9' };
-const HEAD = { 1: 'M36 36 46 50 56 36', 2: 'M44 6 56 16 44 26', 3: 'M40 9 53 17 44 29', 4: 'M33 12 48 11 46 26', 5: 'M29 14 43 6 46 21', 6: 'M26 16 38 5 46 19' };
-const GRADE = { 1: 'hairpin', 2: 'tight', 3: 'medium', 4: 'open', 5: 'fast', 6: 'flat out' };
+const GRADE = { 1: 'Hairpin', 2: 'Tight', 3: 'Medium', 4: 'Open', 5: 'Fast', 6: 'Flat out' };
+const HEAT = { 1: '#ff3b26', 2: '#ff6a1f', 3: '#ff9d1c', 4: '#f5c526', 5: '#e6e04a', 6: '#a6dc5a' };
+const RAMP = [[-50, 30], [-24, 28], [2, 16], [22, -4], [36, -28]];
+/** A floating arrow that follows the real line of the corner. */
 function PaceNote({ next, jump }) {
-  if (jump) return <div className="pace" role="status"><svg viewBox="0 0 64 64"><path d="M6 48Q22 46 32 26T58 48" /></svg><p><b>Jump</b><span>{Math.round(jump / 10) * 10} m</span></p></div>;
-  if (!next) return null; const { dir, grade, d } = next;
-  return <div className="pace"><svg viewBox="0 0 64 64" style={{ transform: dir > 0 ? 'scaleX(-1)' : '' }}><path d={BEND[grade]} /><path d={HEAD[grade]} /></svg><p><b>{dir > 0 ? 'Left' : 'Right'} {grade}</b><span>{GRADE[grade]}{d > 12 ? `, ${Math.round(d / 10) * 10} m` : ''}</span></p></div>;
+  const air = jump && (!next || jump < next.d + 20), d = air ? jump : next?.d; if (d == null) return null;
+  const line = air ? RAMP : next.line, e = line[line.length - 1], f = line[line.length - 3], turn = (Math.atan2(e[1] - f[1], e[0] - f[0]) * 180) / Math.PI, path = 'M' + line.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L'), tip = `translate(${e[0].toFixed(1)} ${e[1].toFixed(1)}) rotate(${turn.toFixed(1)})`, HEAD = 'M-4-21L25 0L-4 21Z';
+  return <div key={air ? 'jump' : next.id} className={`pace ${air ? 'air' : next.dir > 0 ? 'left' : 'right'} ${d < 35 ? 'now' : ''}`} style={{ '--c': air ? '#4fd0ff' : HEAT[next.grade] }} role={air ? 'status' : undefined}>
+    <svg viewBox="-82 -76 164 152" aria-hidden="true"><path className="edge" d={path} /><path className="edge" d={HEAD} transform={tip} /><path className="body" d={path} /><path className="tip" d={HEAD} transform={tip} /><path className="flow" d={path} /></svg>
+    <p>{!air && <strong>{next.grade}</strong>}<span><b>{air ? 'Jump' : next.dir > 0 ? 'Left' : 'Right'}</b><small>{air ? 'Keep it straight' : GRADE[next.grade]}</small></span></p>
+    <i className="near"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, 1 - d / 150)).toFixed(2)})` }} /></i><em>{d > 8 ? `${Math.round(d / 10) * 10} m` : 'Now'}</em></div>;
 }
 function TouchPad({ input }) {
   const bind = (k, v) => ({ onPointerDown: (e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); input.touch[k] = v; }, onPointerUp: () => { input.touch[k] = 0; }, onPointerCancel: () => { input.touch[k] = 0; }, onContextMenu: (e) => e.preventDefault() });
@@ -33,6 +38,24 @@ function Goggles({ h, touch, game }) {
     <dl className="osd"><div><dt>Speed</dt><dd>{h.kmh} km/h</dd></div><div><dt>Height</dt><dd>{h.alt} m</dd></div>{h.near && <div><dt>{h.near.name}</dt><dd>{Math.round(h.near.d)} m</dd></div>}</dl>
     <div className="hops">{h.near && <button onClick={() => game.action('reset', true)}>Next car{!touch && ' (R)'}</button>}<button onClick={() => game.action('camera', true)}>{h.fpv ? 'Outside view' : 'FPV view'}{!touch && ' (C)'}</button></div></>;
 }
+const Keys = ({ list }) => <ul className="caps">{list.map(([k, t]) => <li key={t}><span>{k.split(' ').map((c) => <kbd key={c}>{c}</kbd>)}</span>{t}</li>)}</ul>;
+/** The pause screen: a slanted board over the live scene. */
+function Pit({ h, session, fly, race, touch, isNet, room, me, game, onAgain, onExit, onResume }) {
+  const set = useStore.setState, nav = useRef(), S = MAPS[session.map], pos = h.order ? h.order.findIndex((o) => o.me) + 1 : 0, record = bests.get(session.map);
+  useEffect(() => { nav.current.querySelector('button').focus({ preventScroll: true }); }, []);
+  const keys = (e) => {
+    if (['Enter', ' ', 'ArrowUp', 'ArrowDown'].includes(e.key)) e.nativeEvent.stopImmediatePropagation(); const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return;
+    e.preventDefault(); const all = [...nav.current.querySelectorAll('button')]; all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+  };
+  const items = [[fly ? 'Keep flying' : 'Keep driving', onResume], [fly ? 'Jump to a car' : 'Back on the road', () => { onResume(); game.pause(false); game.respawn(); }], ['Change camera', () => { onResume(); game.action('camera', true); }],
+    isNet && !race && [fly ? 'Switch to my car' : 'Switch to FPV drone', () => tell('role', fly ? 'car' : 'drone')], ['Settings', () => set({ settingsOpen: true })], !isNet && ['Restart', onAgain], isNet && room?.host === me && ['Bring everyone back', () => tell('lobby')], isNet ? ['Leave room', leaveRoom, 1] : ['Quit to garage', onExit, 1]].filter(Boolean);
+  return <div className="pit" role="dialog" aria-label={isNet ? 'Options' : 'Paused'} onKeyDown={keys}>
+    <div className="board2"><h2>{isNet ? 'Options' : 'Paused'}</h2><nav ref={nav}>{items.map(([t, f, out], i) => <button key={t} className={out ? 'out' : ''} style={{ '--i': i }} onClick={f}><span>{t}</span></button>)}</nav>
+      {!touch && <Keys list={fly ? [['W A S D', 'Fly'], ['Space', 'Climb'], ['Shift', 'Descend'], ['Q E', 'Strafe'], ['R', 'Next car'], ['C', 'View']] : [['W A S D', 'Drive'], ['Space', 'Slide'], ['Shift', 'Boost'], ['R', 'Reset'], ['C', 'Camera'], ...(isNet ? [['M', 'Mic'], ['Enter', 'Chat']] : [])]} />}</div>
+    {!isNet && <aside><TrackMap id={session.map} w={22}>{h.dots.slice().reverse().map((d, i) => <circle key={i} cx={-d.x} cy={-d.z} r={d.me ? 34 : 22} className={d.me ? 'me' : ''} />)}</TrackMap><h3>{S.name}</h3>
+      <dl>{fly ? <div><dt>Height</dt><dd>{h.alt} m</dd></div> : race ? <><div><dt>Position</dt><dd>{pos}/{h.order.length}</dd></div><div><dt>Lap</dt><dd>{h.lap}/{h.laps}</dd></div><div><dt>Time</dt><dd>{fmt(h.time)}</dd></div></> : <div><dt>Best drift</dt><dd>{h.drift.best.toLocaleString()}</dd></div>}{record > 0 && !fly && <div><dt>Your record</dt><dd>{fmt(record)}</dd></div>}</dl></aside>}
+  </div>;
+}
 function Results({ rows, onAgain, onExit, net, host, best }) {
   const mine = rows.findIndex((r) => r.me);
   return <div className="results" role="dialog" aria-label="Results"><h2>{mine >= 0 && rows[mine].time ? `You finished ${ord(mine + 1)}` : 'Race over'}</h2>{best && <p className="pb">New best lap, {fmt(best)}</p>}
@@ -47,10 +70,10 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
   const race = h.mode === 'race', fly = !!h.drone, pos = h.order ? h.order.findIndex((o) => o.me) + 1 : 0, recent = chat.filter((m) => Date.now() - m.at < 8000).slice(-4), msg = h.wet ? 'Stuck in the water' : h.off ? 'Off the stage' : h.back ? 'Wrong way' : null;
   const net = isNet && room?.phase === 'results' ? room.results.map((r) => ({ ...r, me: r.id === me })) : null, rows = net || result?.rows;
   return (
-    <div className="hud" ref={box}>
+    <div className={`hud ${paused && !rows ? 'held' : ''} ${isNet ? 'multi' : ''}`} ref={box}>
       <div className="tl"><button className="icon dark" aria-label="Pause and options" onClick={() => set({ paused: true })}>☰</button>
         {fly ? <div className="pos"><p>{race ? <>Leader<br /><time>{h.order[0]?.name || '–'}</time></> : <>FPV drone<br /><time>{session.kind === 'solo' ? 'Solo' : 'Live'}</time></>}</p></div> : race ? <div className="pos"><strong>{pos}<small>/{h.order.length}</small></strong><p>Lap {h.lap}/{h.laps}<br /><time>{fmt(h.time)}</time></p></div> : <div className="pos"><p>Best drift<br /><time>{h.drift.best.toLocaleString()}</time></p></div>}</div>
-      {!fly && <PaceNote next={h.next} jump={h.jump} />}
+      {!fly && !rows && <PaceNote next={h.next} jump={h.jump} />}
       <div className="tr"><TrackMap id={session.map} w={30} className="mini">{h.dots.slice().reverse().map((d, i) => <circle key={i} cx={-d.x} cy={-d.z} r={d.me ? 38 : 28} className={d.me ? 'me' : ''} />)}</TrackMap>
         {isNet && room && <ul className="crew">{room.players.map((p) => <Person key={p.id} p={p} me={me} host={room.host} compact />)}</ul>}{isNet && <MicButton small={touch} />}</div>
       {h.count > 0 && h.count <= 3 && <div className="count" key={h.count}>{h.count}</div>}{h.count > 3 && <div className="hold">Get ready</div>}{h.count === 0 && <div className="count go">Go</div>}
@@ -66,12 +89,7 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
       {!race && isNet && room && room.players.some((p) => p.drift) && <ol className="board">{[...room.players].filter((p) => p.drift).sort((a, b) => b.drift - a.drift).slice(0, 4).map((p) => <li key={p.id}>{p.name} <b>{p.drift.toLocaleString()}</b></li>)}</ol>}
       {touch && !rows && (fly ? <Sticks input={game.input} /> : <TouchPad input={game.input} />)}
       {rows && <Results rows={rows} best={result?.best} net={isNet} host={room?.host === me} onAgain={onAgain} onExit={onExit} />}
-      {paused && !rows && <div className="results menu" role="dialog" aria-label="Paused"><h2>{isNet ? 'Options' : 'Paused'}</h2>
-        <div className="stack"><button className="sign" onClick={onResume}>{fly ? 'Keep flying' : 'Keep driving'}</button><button className="plain" onClick={() => { onResume(); game.respawn(); }}>{fly ? 'Jump to a car' : 'Put me back on the road'}</button><button className="plain" onClick={() => game.action('camera', true)}>Change camera</button><button className="plain" onClick={() => set({ settingsOpen: true })}>Settings</button>
-          {isNet && !race && <button className="plain" onClick={() => tell('role', fly ? 'car' : 'drone')}>{fly ? 'Switch to my car' : 'Switch to FPV drone'}</button>}
-          {isNet ? <>{room?.host === me && <button className="plain" onClick={() => tell('lobby')}>Bring everyone to the lobby</button>}<button className="link" onClick={leaveRoom}>Leave room</button></> : <><button className="plain" onClick={onAgain}>Restart</button><button className="link" onClick={onExit}>Quit to garage</button></>}</div>
-        {!touch && fly && <p className="keys"><kbd>W A S D</kbd> fly and turn <kbd>Space</kbd> climb <kbd>Shift</kbd> descend <kbd>Q E</kbd> strafe <kbd>R</kbd> next car <kbd>C</kbd> view</p>}
-        {!touch && !fly && <p className="keys"><kbd>W A S D</kbd> drive <kbd>Space</kbd> slide <kbd>Shift</kbd> boost <kbd>R</kbd> reset <kbd>C</kbd> camera{isNet && <> <kbd>M</kbd> mic <kbd>Enter</kbd> chat</>}</p>}</div>}
+      {paused && !rows && <Pit h={h} session={session} fly={fly} race={race} touch={touch} isNet={isNet} room={room} me={me} game={game} onAgain={onAgain} onExit={onExit} onResume={onResume} />}
     </div>
   );
 }

@@ -15,7 +15,7 @@ export default function Garage({ onChange }) {
       <dl className="stats">{STATS.map(([n, k, [a, b]]) => <div key={k}><dt>{n}</dt><dd><i style={{ transform: `scaleX(${0.3 + ((S[k] - a) / (b - a)) * 0.7})` }} /></dd></div>)}</dl>
       <div className="paints" role="group" aria-label="Paint">{PAINTS.map((c) => <button key={c} style={{ background: c }} aria-pressed={c === p.color} aria-label={`Paint ${c}`} onClick={() => onChange({ color: c })} />)}</div>
       <label className="num">Number<input inputMode="numeric" value={p.number} onChange={(e) => onChange({ number: Math.min(99, parseInt(e.target.value.replace(/\D/g, '').slice(-2) || '0', 10)) })} /></label>
-      <div className="cars" role="radiogroup" aria-label="Choose a car" ref={row} onKeyDown={keys}>{CAR_IDS.map((id) => <button key={id} data-car={id} role="radio" aria-checked={id === p.car} tabIndex={id === p.car ? 0 : -1} onClick={() => pick(id)}><img src={`/cars/${id}.webp`} alt="" width="340" height="212" /><span>{CARS[id].name}</span></button>)}</div>
+      <div className="cars" role="radiogroup" aria-label="Choose a car" ref={row} onKeyDown={keys} onWheel={(e) => { if (!e.deltaX) row.current.scrollLeft += e.deltaY; }}>{CAR_IDS.map((id) => <button key={id} data-car={id} role="radio" aria-checked={id === p.car} tabIndex={id === p.car ? 0 : -1} onClick={() => pick(id)}><img src={`/cars/${id}.webp`} alt="" width="340" height="212" /><span>{CARS[id].name}</span></button>)}</div>
     </section>
   );
 }
