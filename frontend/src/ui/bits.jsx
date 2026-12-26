@@ -16,8 +16,8 @@ export const Segments = ({ label, value, options, onChange, disabled }) => (
 );
 export const StagePicker = ({ value, onChange, disabled }) => (
   <fieldset className="stages" disabled={disabled}><legend>Stage</legend>
-    <div>{MAP_IDS.map((id) => <button type="button" key={id} className={`st-${id}`} aria-pressed={id === value} aria-label={MAPS[id].name} onClick={() => onChange(id)}><TrackMap id={id} w={34} /></button>)}</div>
-    <p><strong>{MAPS[value].name}</strong> {MAPS[value].blurb}</p>
+    <div className="shot" style={{ backgroundImage: `url(/stages/${value}.webp)` }}><p><strong>{MAPS[value].name}</strong>{MAPS[value].blurb}</p><TrackMap id={value} w={30} /></div>
+    <div className="thumbs">{MAP_IDS.map((id) => <button type="button" key={id} style={{ backgroundImage: `url(/stages/${id}.webp)` }} aria-pressed={id === value} aria-label={MAPS[id].name} onClick={() => onChange(id)} />)}</div>
   </fieldset>
 );
 export const Mic = ({ on }) => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill={on ? 'currentColor' : 'none'} /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />{!on && <path d="M4 3l16 18" />}</svg>;

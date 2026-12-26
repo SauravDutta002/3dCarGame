@@ -58,3 +58,10 @@ test('a handbrake flick starts a slide that throttle and countersteer can hold',
   }
   console.log(rows.join('\n'));
 });
+test('steering is proportional and boost has to be earned', () => {
+  const w = buildWorld('greenmoor', MAPS.greenmoor); w.height = () => 0; w.props.solid = new Map(); w.map = { ...w.map, half: 1e4 };
+  const turn = (steer) => { const c = placeCar(createCar(CARS.kestrel, {}), w, { x: 0, y: 0, z: 0, yaw: 0 }); c.vz = 25; for (let i = 0; i < 60; i++) stepCar(c, { throttle: 0.5, brake: 0, steer, hand: false }, DT, w); return c.yaw; };
+  const half = turn(0.5), full = turn(1); assert.ok(half > full * 0.4 && half < full * 0.65, `half lock ${half.toFixed(2)}, full lock ${full.toFixed(2)}`); assert.ok(turn(-1) < 0);
+  const c = placeCar(createCar(CARS.kestrel, {}), w, { x: 0, y: 0, z: 0, yaw: 0 }); let t = 0; for (; t < 20 && c.boost > 0; t += DT) stepCar(c, { throttle: 1, brake: 0, steer: 0, hand: false, boost: true }, DT, w);
+  assert.ok(t < 1.5); for (let i = 0; i < 600; i++) stepCar(c, { throttle: 1, brake: 0, steer: 0, hand: false }, DT, w); assert.equal(c.boost, 0, 'driving straight earns nothing');
+});

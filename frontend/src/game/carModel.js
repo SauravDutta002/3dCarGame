@@ -65,10 +65,14 @@ export class CarView {
     this.ready = loadCar(car).then((t) => {
       if (this.dead) return; const mats = { ...shared, Paint: this.paint, Taillight: this.tail, Decal: this.decal };
       const add = (parent, parts) => parts.forEach(([k, g]) => { const m = new THREE.Mesh(g, mats[k]); m.castShadow = k !== 'Ink' && k !== 'Decal'; m.receiveShadow = k === 'Paint' || k === 'matte'; parent.add(m); });
-      add(this.body, t.body);
+      add(this.body, t.body); const rear = Math.min(...t.body.map(([, g]) => { if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox.min.z; })); for (const f of this.flames) f.position.z = rear + 0.06;
       for (const k of ['FL', 'FR', 'RL', 'RR']) { const st = new THREE.Group(), sp = new THREE.Group(); st.position.copy(t.wheels[k].hub); st.add(sp); add(sp, t.wheels[k].parts); this.tilt.add(st); this.wheels.push({ st, sp, front: k[0] === 'F' }); }
     });
-    this.spec = spec;
+    this.spec = spec; this.flames = [];
+    for (const [r, l, c] of [[0.2, 1.5, '#ff8a1c'], [0.1, 0.95, '#fff3c4']]) { // boost flame: two nested cones behind the car
+      const m = new THREE.Mesh(new THREE.ConeGeometry(r, l, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -l / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
+      m.position.set(0, 0.36, -spec.wb / 2 - 0.86); m.visible = false; this.body.add(m); this.flames.push(m);
+    }
   }
   restyle({ color, number }) { this.paint.color.set(color); this.decal.map.dispose(); this.decal.map = numberTex(number); }
   setTalking(on) { if (this.tag && on !== this.talk) { this.talk = on; this.tag.userData.draw(this.name, on); } }
@@ -76,11 +80,12 @@ export class CarView {
   update(s, dt) {
     this.root.position.set(s.x, s.y, s.z); this.root.rotation.y = s.yaw; this.tilt.rotation.x = -s.pitch; this.tilt.rotation.z = s.roll;
     const acc = dt > 0 ? ((s.vf - (this.pvf ?? s.vf)) / dt) : 0; this.pvf = s.vf; const k = Math.min(1, dt * 7);
-    this.sq += (Math.max(-14, Math.min(12, acc)) * 0.0045 - this.sq) * k; this.lean += (Math.max(-1, Math.min(1, s.vf * (s.yawRate || 0) * 0.05)) * 0.075 - this.lean) * k;
+    this.sq += (Math.max(-14, Math.min(12, acc)) * 0.0045 - this.sq) * k; this.lean += (Math.max(-1, Math.min(1, s.vf * (s.yawRate || 0) * 0.05)) * 0.095 - this.lean) * k;
     if (s.land > 1) this.bobV -= s.land * 0.22; this.bobV += (-this.bob * 190 - this.bobV * 13) * Math.min(dt, 0.03); this.bob = Math.max(-0.14, Math.min(0.1, this.bob + this.bobV * Math.min(dt, 0.03)));
     this.body.rotation.x = -this.sq; this.body.rotation.z = this.lean; this.body.position.y = this.bob;
     this.spin += (s.vf / this.spec.r) * dt; for (const w of this.wheels) { w.sp.rotation.x = this.spin; if (w.front) w.st.rotation.y = s.steer * 0.5; }
+    for (const [i, f] of this.flames.entries()) { f.visible = !!s.boosting; f.scale.set(1, 1, 0.7 + 0.5 * Math.abs(Math.sin(performance.now() * (0.031 + i * 0.013)))); }
     this.tail.emissiveIntensity = s.brk ? 1.6 : 0.25;
   }
-  dispose() { this.dead = true; this.root.removeFromParent(); this.decal.map.dispose(); for (const m of [this.paint, this.tail, this.decal]) m.dispose(); if (this.tag) { this.tag.material.map.dispose(); this.tag.material.dispose(); } }
+  dispose() { this.dead = true; for (const f of this.flames) { f.geometry.dispose(); f.material.dispose(); } this.root.removeFromParent(); this.decal.map.dispose(); for (const m of [this.paint, this.tail, this.decal]) m.dispose(); if (this.tag) { this.tag.material.map.dispose(); this.tag.material.dispose(); } }
 }

@@ -2,8 +2,20 @@ import { clamp, wrapAngle } from './rng.js';
 import { locate, HALF } from './track.js';
 
 const G = 13;
+export const LATERAL = 15.5; // m/s² of cornering on a perfect surface
+
+/** Fastest yaw rate the front tyres can ask for. Steering input scales this directly, so half lock means half the turn at any speed. */
+export function turnLimit(c, w, brake = 0, throttle = 1) {
+  const S = c.spec, speed = Math.abs(c.vf), grip = gripOf(c, w), kin = (speed * Math.tan(0.62 / (1 + speed * 0.016))) / S.wb;
+  const load = 1.14 + (speed > 7 ? 0.26 * brake + 0.1 * (1 - throttle) : 0); // weight moves forward off the gas and on the brakes, so the nose bites
+  const cap = (load * LATERAL * grip * (0.55 + 0.45 * S.turn)) / Math.max(speed, 4);
+  return (kin * cap) / Math.cbrt(kin ** 3 + cap ** 3 + 1e-6); // smooth minimum of geometry and grip
+}
+const gripOf = (c, w) => { const s = w.map.surface; return (c.off ? s.off * Math.min(1.25, c.spec.off) : s.road) * c.spec.grip; };
+/** Gear and revs for sound and the dashboard. */
+export function gearing(vf, top) { const r = Math.min(1.05, Math.abs(vf) / top) * 5, g = Math.min(4, Math.floor(r)); return { gear: vf < -0.5 ? 'R' : g + 1, rpm: 0.3 + (g ? 0.27 : 0) + (r - g) * (g ? 0.43 : 0.7) }; }
 export function createCar(spec, pose) {
-  return { spec, ...pose, vx: 0, vy: 0, vz: 0, yawRate: 0, pitch: 0, roll: 0, steer: 0, vf: 0, vl: 0, ground: true, air: 0, idx: -1, prog: 0, lat: 0, dist: 0, slip: 0, hit: 0, land: 0, off: false, thr: 0, brk: 0, hand: 0, wet: false };
+  return { spec, ...pose, vx: 0, vy: 0, vz: 0, yawRate: 0, pitch: 0, roll: 0, steer: 0, vf: 0, vl: 0, ground: true, air: 0, idx: -1, prog: 0, lat: 0, dist: 0, slip: 0, hit: 0, land: 0, off: false, thr: 0, brk: 0, hand: 0, wet: false, boost: 0.35, boosting: false, draft: 0 };
 }
 export function placeCar(c, w, pose, prog) {
   Object.assign(c, pose, { vx: 0, vy: 0, vz: 0, yawRate: 0, pitch: 0, roll: 0, steer: 0, vf: 0, vl: 0, ground: true, air: 0 });
@@ -16,13 +28,17 @@ export function placeCar(c, w, pose, prog) {
 export function stepCar(c, input, dt, w, others) {
   const S = c.spec, surf = w.map.surface;
   c.hit = 0; c.land = 0;
-  c.steer += clamp(input.steer - c.steer, -dt * 5.5, dt * 5.5);
+  // keys are on or off, so ease the wheel in, but let it snap back to centre and through a countersteer
+  const easing = input.steer * c.steer < 0 || Math.abs(input.steer) < Math.abs(c.steer) ? 9.5 : 6.2 - 2.4 * clamp(Math.abs(c.vf) / 45, 0, 1);
+  c.steer += clamp(input.steer - c.steer, -dt * easing, dt * easing);
+  c.boosting = !!input.boost && c.boost > 0 && c.vf > 3; if (c.boosting) c.boost = Math.max(0, c.boost - dt * 0.36);
+  c.draft = slipstream(c, others);
   c.thr = input.throttle; c.brk = input.brake; c.hand = input.hand ? 1 : 0;
 
   c.off = Math.abs(c.lat) > w.map.half + 0.6 || c.dist > w.map.half + 3;
   const offAbility = c.off ? Math.min(1.25, S.off) : 1;
-  const grip = (c.off ? surf.off * offAbility : surf.road) * S.grip;
-  const top = S.top * (c.off ? 1 - surf.offDrag / offAbility ** 1.5 : 1) * (c.wet ? 0.35 : 1);
+  const grip = gripOf(c, w);
+  const top = S.top * (c.off ? 1 - surf.offDrag / offAbility ** 1.5 : 1) * (c.wet ? 0.35 : 1) * (1 + 0.05 * c.draft + (c.boosting ? 0.16 : 0));
   let fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
   let vf = c.vx * fx + c.vz * fz, vl = c.vx * fz - c.vz * fx; // left = (fz, -fx)
 
@@ -30,6 +46,7 @@ export function stepCar(c, input, dt, w, others) {
     const e = 1.2, slopeF = (w.height(c.x + fx * e, c.z + fz * e) - w.height(c.x - fx * e, c.z - fz * e)) / (2 * e);
     const traction = Math.min(1, 0.35 + grip * 0.75);
     if (input.throttle > 0) { if (vf < top) vf += input.throttle * S.accel * traction * (1 - Math.max(0, vf / top) ** 2) * dt; }
+    if (c.boosting) vf += vf < top ? 8.5 * dt : 0; else if (c.draft && input.throttle && vf < top) vf += 1.6 * c.draft * dt;
     if (vf > top) vf -= (vf - top) * 1.6 * dt; // bleeding speed off-road rather than hitting a wall
     if (input.brake > 0) { if (vf > 0.6) vf = Math.max(0, vf - input.brake * 17 * grip * dt); else if (!input.throttle) vf = Math.max(-9, vf - input.brake * 7 * dt); }
     if (input.hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5.5 * grip * dt);
@@ -38,18 +55,17 @@ export function stepCar(c, input, dt, w, others) {
 
     if (Math.abs(vf) < 0.8 && !input.throttle && input.hand) vf = 0; // parked
 
-    const speed = Math.abs(vf), maxLat = 12.5 * grip;
-    const ang = 0.62 / (1 + speed * 0.032);
-    let want = (vf * Math.tan(c.steer * ang)) / S.wb;
-    const cap = ((input.hand ? 2.1 : 1.22) * maxLat * S.turn) / Math.max(speed, 5);
-    want = clamp(want, -cap, cap);
+    const speed = Math.abs(vf), maxLat = LATERAL * grip;
+    const sliding = input.throttle * clamp((Math.abs(Math.atan2(vl, Math.max(speed, 1))) - 0.1) * 5, 0, 1) * Math.min(1.2, 0.6 + 0.55 * S.tail);
+    let want = Math.sign(vf) * c.steer * turnLimit(c, w, input.brake, input.throttle) * (input.hand ? 1.55 : 1 + 0.45 * sliding);
     if (input.hand && speed > 6) want += c.steer * 0.9 * S.tail;
     c.slip = Math.atan2(vl, Math.max(speed, 1));
-    if (vf > 4) want += c.slip * (input.hand ? 0.7 : 1.5); // self-aligning
-    c.yawRate += (want - c.yawRate) * Math.min(1, dt * (input.hand ? 5 : 8) * S.turn);
+    if (vf > 4) want += c.slip * (input.hand ? 0.7 : 1.7 * (1 - 0.7 * Math.min(1, sliding))); // self-aligning
+    c.yawRate += (want - c.yawRate) * Math.min(1, dt * (input.hand ? 6.5 : 10.5) * (0.5 + 0.5 * S.turn));
 
-    const power = 1 - 0.56 * Math.min(1.2, S.tail) * input.throttle * clamp((Math.abs(c.slip) - 0.1) * 5, 0, 1); // throttle holds a slide
+    const power = 1 - 0.56 * sliding; // throttle holds a slide
     const bite = maxLat * (input.hand ? 0.42 / S.tail : power), dv = clamp(-vl, -bite * dt, bite * dt);
+    if (Math.abs(c.slip) > 0.2 && vf > 7) c.boost = Math.min(1, c.boost + Math.min(0.7, Math.abs(c.slip)) * vf * 0.018 * dt); // drifting fills the boost
     vl += dv; if (vf > 8) vf += Math.abs(dv) * 0.2 * Math.min(1, Math.abs(c.slip) * 2);
   } else {
     c.yawRate *= 1 - dt * 0.6; c.slip = 0;
@@ -79,10 +95,11 @@ export function stepCar(c, input, dt, w, others) {
     const kk = Math.min(1, dt * 12);
     c.pitch += (Math.atan2(hF - hR, 2 * a) - c.pitch) * kk; c.roll += (Math.atan2(hL - hD, 2 * b) - c.roll) * kk;
   } else {
-    c.ground = false; c.air += dt;
+    c.ground = false; c.air += dt; if (c.air > 0.2) c.boost = Math.min(1, c.boost + 0.22 * dt);
     const sp = Math.hypot(c.vx, c.vz); if (sp > 4) c.pitch += (Math.atan2(c.vy, sp) * 0.7 - c.pitch) * Math.min(1, dt * 1.6);
     c.roll *= 1 - dt * 0.8;
   }
+  if (c.draft > 0.3) c.boost = Math.min(1, c.boost + c.draft * 0.09 * dt);
   c.wet = c.y < w.water - 0.35;
   c.vf = c.vx * fx + c.vz * fz; c.vl = c.vx * fz - c.vz * fx;
 
@@ -93,6 +110,12 @@ export function stepCar(c, input, dt, w, others) {
   c.lat = l.lat; c.dist = l.dist;
 }
 
+/** 0..1: how well tucked in behind another car we are. */
+function slipstream(c, others) {
+  if (!others || c.vf < 18) return 0; const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw); let best = 0;
+  for (const o of others) { if (o === c) continue; const dx = o.x - c.x, dz = o.z - c.z, a = dx * fx + dz * fz, s = Math.abs(dx * fz - dz * fx); if (a > 3 && a < 20 && s < 2.4 && (o.vx || 0) * fx + (o.vz || 0) * fz > 14) best = Math.max(best, (1 - s / 2.4) * (1 - (a - 3) / 22)); }
+  return best;
+}
 function bounce(c, nx, nz, depth, keep = 0.25) {
   c.x += nx * depth; c.z += nz * depth;
   const vn = c.vx * nx + c.vz * nz;

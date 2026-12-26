@@ -5,6 +5,7 @@ Rally racing and cruising with friends, in the browser, with live voice chat.
 - 8 cars, 12 paints, your own race number
 - 5 stages: desert, moorland, rainforest, pine ridge, snow
 - Race (1 to 5 laps) or cruise (drift scores, join any time), up to 8 players per room
+- Boost earned by drifting, jumping and slipstreaming
 - Public rooms or invite links, ready-up, host controls, text chat
 - Voice between everyone in the room: mute anyone, open mic or push-to-talk
 - Solo races against AI, no server needed
@@ -44,7 +45,8 @@ Push this folder to a GitHub repository, then:
 | | Keyboard | Gamepad |
 |---|---|---|
 | Drive | WASD or arrows | Triggers and left stick |
-| Slide (handbrake) | Space | X or right bumper |
+| Slide (handbrake) | Space | X |
+| Boost | Shift or E | Right bumper |
 | Back on the road | R | Back |
 | Camera | C | Y |
 | Mic / push to talk | M / V | |
@@ -58,4 +60,4 @@ Push this folder to a GitHub repository, then:
 - `backend/src/rooms.js`: room and race rules. `backend/src/server.js`: socket events.
 - `tools/build_cars.py`: generates the car models in Blender. Each one is then compressed with `npx @gltf-transform/cli meshopt in.glb out.glb`.
 
-Tests: `npm test` in each folder.
+Tests: `npm test` in each folder. `node test/feel.mjs` in `frontend` prints how each car turns, which helps when tuning `physics.js`.

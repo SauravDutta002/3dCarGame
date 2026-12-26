@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MAPS } from '../sim/maps.js';
 import { CARS, CAR_IDS, PAINTS } from '../sim/cars.js';
 import { buildWorld, gridPose, poseAt } from '../sim/track.js';
-import { createCar, placeCar, stepCar } from '../sim/physics.js';
+import { createCar, placeCar, stepCar, gearing } from '../sim/physics.js';
 import { botInput } from '../sim/bot.js';
 import { clamp, lerp, wrapAngle } from '../sim/rng.js';
 import { LOOKS, QUALITY } from './looks.js';
@@ -25,7 +25,7 @@ export class Game {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.info.autoReset = false;
     this.sound = new Sound(); this.input = new Input((a, d) => this.action(a, d)); this.dust = new Dust(this.scene); this.skids = new Skids(this.scene);
     this.focus = new THREE.Vector3(); this.look = new THREE.Vector3(); this.mode = 'garage'; this.offset = 0; this.t = 0; this.auto = 1; this.slow = 0; this.fast = 0; this.showAngle = 0.7; this.ents = new Map(); this.bots = [];
-    this.applySettings(settings, true); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas.parentElement);
+    this.bindShowroom(); this.applySettings(settings, true); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas.parentElement);
     this.last = performance.now(); this.loop = this.loop.bind(this); this.r.setAnimationLoop(this.loop);
   }
   now() { return Date.now() + this.offset; }
@@ -52,9 +52,15 @@ export class Game {
   // ---- garage
   showCar(p) {
     if (this.mode !== 'garage') return;
-    if (!this.show || this.show.id !== p.car) { this.show?.dispose(); this.show = new CarView(CARS[p.car], p); this.scene.add(this.show.root); this.showDrop = 0.35; }
+    if (!this.show || this.show.id !== p.car) { this.show?.dispose(); this.show = new CarView(CARS[p.car], p); this.scene.add(this.show.root); this.showDrop = 0.45; this.showSpin = 0.9; }
     else this.show.restyle(p);
     this.showPose = null;
+  }
+  bindShowroom() { // drag the car to turn it
+    let x = null; const el = this.canvas; this.turn = 0; this.turnV = 0;
+    el.addEventListener('pointerdown', (e) => { if (this.mode === 'garage') { x = e.clientX; el.setPointerCapture(e.pointerId); } });
+    el.addEventListener('pointermove', (e) => { if (x === null) return; this.turnV = -(e.clientX - x) * 0.008; this.turn += this.turnV; x = e.clientX; });
+    for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, () => { x = null; });
   }
   garage(map, p) { this.stop(); this.setMap(map); this.showCar(p); }
 
@@ -92,7 +98,7 @@ export class Game {
     if (c && a[0] <= t && Math.hypot(c[1] - a[1], c[3] - a[3]) < 25) { k = (t - a[0]) / (c[0] - a[0]); x = lerp(a[1], c[1], k); y = lerp(a[2], c[2], k); z = lerp(a[3], c[3], k); yaw = a[4] + wrapAngle(c[4] - a[4]) * k; }
     else { const ex = clamp((t - a[0]) / 1000, 0, 0.35); x = a[1] + a[7] * ex; z = a[3] + a[8] * ex; y = a[2]; yaw = a[4]; }
     const s = c || a, yr = dt ? wrapAngle(yaw - (e.yaw ?? yaw)) / dt : 0;
-    Object.assign(e, { x, y, z, yaw, pitch: lerp(a[5], s[5], k), roll: lerp(a[6], s[6], k), vx: s[7], vz: s[8], steer: s[9], brk: s[10] & 2, thr: s[10] & 1, ground: !(s[10] & 8), hand: s[10] & 4, prog: s[11], lap: s[12], slip: s[13], yawRate: yr, land });
+    Object.assign(e, { x, y, z, yaw, pitch: lerp(a[5], s[5], k), roll: lerp(a[6], s[6], k), vx: s[7], vz: s[8], steer: s[9], brk: s[10] & 2, thr: s[10] & 1, ground: !(s[10] & 8), hand: s[10] & 4, boosting: !!(s[10] & 16), prog: s[11], lap: s[12], slip: s[13], yawRate: yr, land });
     e.vf = e.vx * Math.sin(yaw) + e.vz * Math.cos(yaw); e.view.root.visible = true; if (b[0][0] < t - 2000 && b.length > 2) b.shift();
   }
 
@@ -105,9 +111,9 @@ export class Game {
   step() {
     const now = this.now(), o = this.o, go = o.mode === 'cruise' || now >= o.startAt, c = this.car, w = this.world, others = [...this.bots.map((b) => b.c), ...this.ents.values()];
     Object.assign(this.prev, { x: c.x, y: c.y, z: c.z, yaw: c.yaw, pitch: c.pitch, roll: c.roll });
-    const inp = !go ? { ...this.inp, throttle: 0, brake: 1, hand: true } : this.finished ? (o.mode === 'race' ? { ...botInput(c, w, 0.6), throttle: 0.25 } : IDLE) : this.inp;
+    const inp = !go ? { ...this.inp, throttle: 0, brake: 1, hand: true, boost: false } : this.finished ? (o.mode === 'race' ? { ...botInput(c, w, 0.6), throttle: 0.25 } : IDLE) : this.inp;
     stepCar(c, inp, DT, w, others); if (!go) c.thr = this.inp.throttle;
-    if (c.hit > 2.5) { this.sound.thud(c.hit); this.shake = Math.min(1, c.hit / 14); this.drift.cur = 0; } if (c.land > 1.5) { this.view.landing = c.land; this.sound.thud(c.land * 0.8); this.shake = Math.max(this.shake, c.land / 22); for (let i = 0; i < 8; i++) this.puff(c, 0.8, i % 2 ? 1 : -1); }
+    if (c.hit > 2.5) { this.sound.thud(c.hit); this.shake = Math.min(1, c.hit / 14); this.input.rumble(c.hit / 12); this.drift.cur = 0; } if (c.land > 1.5) { this.view.landing = c.land; this.sound.thud(c.land * 0.8); this.shake = Math.max(this.shake, c.land / 22); this.input.rumble(c.land / 14, 90); for (let i = 0; i < 8; i++) this.puff(c, 0.8, i % 2 ? 1 : -1); }
     for (const b of this.bots) { Object.assign(b.prev, { x: b.c.x, y: b.c.y, z: b.c.z, yaw: b.c.yaw, pitch: b.c.pitch, roll: b.c.roll }); stepCar(b.c, go ? botInput(b.c, w, b.skill * (b.fin ? 0.6 : 1), b.line) : IDLE, DT, w, [c, ...this.bots.filter((q) => q !== b).map((q) => q.c)]); if (b.c.stuck > 260) { placeCar(b.c, w, poseAt(w, b.c.idx * w.ds, b.line), b.c.prog); b.c.gy = undefined; b.c.stuck = 0; } if (!b.fin && b.c.prog >= o.laps * w.length) b.fin = now - o.startAt; }
     if (!go) return;
     if (o.mode === 'race' && !this.finished) {
@@ -144,9 +150,10 @@ export class Game {
   }
   idle(dt) {
     const w = this.world, v = this.show; if (!v) return; const p = this.showPose ||= poseAt(w, 34, 0); this.showAngle += dt * 0.12; this.showDrop = Math.max(0, (this.showDrop || 0) - dt * 1.6);
-    const land = this.showDrop === 0 && this.wasDrop ? 3 : 0; this.wasDrop = this.showDrop > 0; v.update({ ...p, y: p.y + this.showDrop, pitch: 0, roll: 0, vf: 0, steer: 0.35, brk: 0, land, yawRate: 0 }, dt);
-    const wide = this.camera.aspect > 1.15, a = p.yaw + 0.7 + Math.sin(this.showAngle) * 0.5, d = wide ? 7.6 : 14, cam = this.camera, rx = Math.cos(a), rz = -Math.sin(a), sh = wide ? 1.75 : 0;
-    cam.position.set(p.x + Math.sin(a) * d, p.y + 2.5, p.z + Math.cos(a) * d); this.look.set(p.x - rx * sh, p.y + (wide ? 0.55 : -1.7), p.z - rz * sh); cam.lookAt(this.look); cam.fov = 42; cam.updateProjectionMatrix(); this.focus.set(p.x, p.y, p.z);
+    const land = this.showDrop === 0 && this.wasDrop ? 5 : 0; if (land) for (let i = 0; i < 14; i++) this.puff({ ...p, vx: 0, vz: 0, spec: v.spec }, 0.7, i % 2 ? 1 : -1);
+    this.showSpin = (this.showSpin || 0) * Math.exp(-dt * 4); this.turnV *= Math.exp(-dt * 4); this.turn += this.turnV * dt * 12; this.wasDrop = this.showDrop > 0; v.update({ ...p, y: p.y + this.showDrop, pitch: 0, roll: 0, vf: 0, steer: 0.35, brk: 0, land, yawRate: 0 }, dt);
+    const wide = this.camera.aspect > 1.15, a = p.yaw + 0.7 + Math.sin(this.showAngle) * 0.35 + this.turn + this.showSpin, d = wide ? 8.2 : 14, cam = this.camera, rx = Math.cos(a), rz = -Math.sin(a), sh = wide ? 1.55 : 0;
+    cam.position.set(p.x + Math.sin(a) * d, p.y + 2.1, p.z + Math.cos(a) * d); this.look.set(p.x - rx * sh, p.y + (wide ? 0.2 : -1.7), p.z - rz * sh); cam.lookAt(this.look); cam.fov = 42; cam.updateProjectionMatrix(); this.focus.set(p.x, p.y, p.z);
   }
   drive(dt) {
     const c = this.car, o = this.o, w = this.world, now = this.now(); this.inp = this.input.read();
@@ -155,24 +162,27 @@ export class Game {
       this.acc = Math.min(this.acc + dt, 0.1); while (this.acc >= DT) { this.step(); this.acc -= DT; }
       for (const e of this.ents.values()) this.sample(e, now - DELAY, dt);
     }
-    const f = this.acc / DT, mix = (p, s) => ({ x: lerp(p.x, s.x, f), y: lerp(p.y, s.y, f), z: lerp(p.z, s.z, f), yaw: p.yaw + wrapAngle(s.yaw - p.yaw) * f, pitch: s.pitch, roll: s.roll, vf: s.vf, steer: s.steer, brk: s.brk || s.hand, land: 0, yawRate: s.yawRate });
+    const f = this.acc / DT, mix = (p, s) => ({ x: lerp(p.x, s.x, f), y: lerp(p.y, s.y, f), z: lerp(p.z, s.z, f), yaw: p.yaw + wrapAngle(s.yaw - p.yaw) * f, pitch: s.pitch, roll: s.roll, vf: s.vf, steer: s.steer, brk: s.brk || s.hand, boosting: s.boosting, land: 0, yawRate: s.yawRate });
     const m = mix(this.prev, c), vdt = this.paused ? 0 : dt; m.land = this.view.landing || 0; this.view.landing = 0; this.view.update(m, vdt); this.view.root.visible = this.settings.camera !== 2;
     for (const b of this.bots) b.view.update(mix(b.prev, b.c), vdt); for (const e of this.ents.values()) if (e.view.root.visible) e.view.update(e, vdt);
     if (!this.paused) { this.trails('me', c, dt); for (const b of this.bots) this.trails(b.id, b.c, dt); for (const e of this.ents.values()) if (e.view.root.visible) this.trails(e.id, e, dt); }
     this.chase(m, c, dt); this.focus.set(m.x, m.y, m.z); if (!this.paused) this.sound.update(c, new Map([...this.bots.map((b) => [b.id, b.c]), ...this.ents]), this.camera.position, this.scenery.look);
-    if (o.kind === 'net' && now - this.sent > 48) { this.sent = now; const r = (v, k = 100) => Math.round(v * k) / k; this.hooks.send([Math.round(now), r(c.x), r(c.y), r(c.z), r(c.yaw, 1e3), r(c.pitch, 1e3), r(c.roll, 1e3), r(c.vx), r(c.vz), r(c.steer), (c.thr > 0.1 ? 1 : 0) | (c.brk > 0.1 ? 2 : 0) | (c.hand ? 4 : 0) | (c.ground ? 0 : 8), r(c.prog, 10), this.lapN, r(c.slip)]); }
+    if (o.kind === 'net' && now - this.sent > 48) { this.sent = now; const r = (v, k = 100) => Math.round(v * k) / k; this.hooks.send([Math.round(now), r(c.x), r(c.y), r(c.z), r(c.yaw, 1e3), r(c.pitch, 1e3), r(c.roll, 1e3), r(c.vx), r(c.vz), r(c.steer), (c.thr > 0.1 ? 1 : 0) | (c.brk > 0.1 ? 2 : 0) | (c.hand ? 4 : 0) | (c.ground ? 0 : 8) | (c.boosting ? 16 : 0), r(c.prog, 10), this.lapN, r(c.slip)]); }
     if ((this.hudT += dt) > 0.08) { this.hudT = 0; this.hooks.onHud(this.hud(now)); }
   }
   chase(m, c, dt) {
     const cam = this.camera, mode = this.settings.camera, sp = Math.hypot(c.vx, c.vz), dir = sp > 5 && c.vf > 0 ? Math.atan2(c.vx, c.vz) : m.yaw, w = this.world, tall = cam.aspect < 0.9;
     this.camYaw += wrapAngle(m.yaw + wrapAngle(dir - m.yaw) * 0.55 - this.camYaw) * Math.min(1, dt * 5.5); this.shake = Math.max(0, this.shake - dt * 2.6);
     const [d, h, a, fov] = mode === 2 ? [0, 0, 0, 72] : mode === 1 ? [10.5, 7.4, 3, 50] : [tall ? 8.6 : 6.9, tall ? 4 : 2.9, 3.4, 56], s = Math.sin(this.camYaw), q = Math.cos(this.camYaw);
+    // glance into the corner, and let rough ground reach the camera
+    this.peek = lerp(this.peek || 0, clamp(c.yawRate * 0.16 + c.steer * 0.05, -0.24, 0.24), Math.min(1, dt * 5)); const ls = Math.sin(this.camYaw + this.peek), lq = Math.cos(this.camYaw + this.peek);
+    if (c.off && c.ground && !this.paused) this.shake = Math.max(this.shake, clamp(sp / 45, 0, 1) * 0.16);
     if (mode === 2) { cam.position.set(m.x + Math.sin(m.yaw) * 0.35, m.y + 1.42, m.z + Math.cos(m.yaw) * 0.35); this.look.set(m.x + Math.sin(m.yaw) * 12, m.y + 1.0 + Math.sin(m.pitch) * 11, m.z + Math.cos(m.yaw) * 12); }
     else {
-      const x = m.x - s * d, z = m.z - q * d, y = Math.max(m.y + h, w.height(x, z) + 1.1); if (!this.camPos) this.camPos = new THREE.Vector3(x, y, z); this.camPos.x = x; this.camPos.z = z; this.camPos.y += (y - this.camPos.y) * Math.min(1, dt * 7); cam.position.copy(this.camPos); this.look.set(m.x + s * a, m.y + 1, m.z + q * a);
+      const x = m.x - s * d, z = m.z - q * d, y = Math.max(m.y + h, w.height(x, z) + 1.1); if (!this.camPos) this.camPos = new THREE.Vector3(x, y, z); this.camPos.x = x; this.camPos.z = z; this.camPos.y += (y - this.camPos.y) * Math.min(1, dt * 7); cam.position.copy(this.camPos); this.look.set(m.x + ls * a, m.y + 1, m.z + lq * a);
     }
     if (this.shake) { const k = this.shake * 0.16; cam.position.x += Math.sin(this.t * 71) * k; cam.position.y += Math.sin(this.t * 83) * k; }
-    cam.lookAt(this.look); cam.fov += (fov + clamp(sp / 48, 0, 1) * 13 - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix();
+    cam.lookAt(this.look); cam.fov += (fov + clamp(sp / 48, 0, 1) * 13 + (c.boosting ? 9 : 0) - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix();
   }
 
   standings() {
@@ -184,7 +194,7 @@ export class Game {
     for (const k of w.corners) { let d = k.start - s; if (d < -(k.end - k.start) * 0.4) d += w.length; if (c.dist < 30 && d < 170 && (!next || d < next.d)) next = { d, dir: k.dir, grade: k.grade }; }
     let jump = null; for (const j of w.jumps) { let d = j - s; if (d < 0) d += w.length; if (c.dist < 30 && d < 130) jump = d; }
     const back = c.vf > 5 && Math.sin(c.yaw) * w.tx[c.idx] + Math.cos(c.yaw) * w.tz[c.idx] < -0.5, race = o.mode === 'race';
-    return { mode: o.mode, kmh: Math.round(Math.abs(c.vf) * 3.6), count: race ? Math.ceil((o.startAt - now) / 1000) : -9, time: race ? Math.max(0, this.finished || now - o.startAt) : 0, lap: Math.min(this.lapN + 1, o.laps), laps: o.laps, best: this.lapBest, finished: this.finished, order: race ? this.standings() : null, next, jump, back: back && race, off: c.dist > 26 && race, wet: c.wet,
+    return { mode: o.mode, kmh: Math.round(Math.abs(c.vf) * 3.6), ...gearing(c.vf, c.spec.top), boost: c.boost, boosting: c.boosting, draft: c.draft > 0.3, count: race ? Math.ceil((o.startAt - now) / 1000) : -9, time: race ? Math.max(0, this.finished || now - o.startAt) : 0, lap: Math.min(this.lapN + 1, o.laps), laps: o.laps, best: this.lapBest, finished: this.finished, order: race ? this.standings() : null, next, jump, back: back && race, off: c.dist > 26 && race, wet: c.wet,
       drift: race ? null : { cur: Math.round(this.drift.cur), best: this.drift.best, last: this.t - (this.drift.lastAt ?? -9) < 2 ? this.drift.last : 0 }, dots: [{ x: c.x, z: c.z, me: true }, ...this.bots.map((b) => ({ x: b.c.x, z: b.c.z })), ...[...this.ents.values()].filter((e) => e.buf.length).map((e) => ({ x: e.x, z: e.z }))] };
   }
   talking(map) { for (const e of this.ents.values()) e.view.setTalking(!!map[e.id]); }

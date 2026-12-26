@@ -14,8 +14,8 @@ function PaceNote({ next, jump }) {
 }
 function TouchPad({ input }) {
   const bind = (k, v) => ({ onPointerDown: (e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); input.touch[k] = v; }, onPointerUp: () => { input.touch[k] = 0; }, onPointerCancel: () => { input.touch[k] = 0; }, onContextMenu: (e) => e.preventDefault() });
-  useEffect(() => () => { input.touch = { steer: 0, up: 0, down: 0, hand: 0 }; }, [input]);
-  return <div className="pads"><div><button {...bind('steer', 1)} aria-label="Steer left">‹</button><button {...bind('steer', -1)} aria-label="Steer right">›</button></div><div><button {...bind('hand', 1)} className="hb">Slide</button><button {...bind('down', 1)} className="br">Brake</button><button {...bind('up', 1)} className="go">Gas</button></div></div>;
+  useEffect(() => () => { input.touch = { steer: 0, up: 0, down: 0, hand: 0, boost: 0 }; }, [input]);
+  return <div className="pads"><div><button {...bind('steer', 1)} aria-label="Steer left">‹</button><button {...bind('steer', -1)} aria-label="Steer right">›</button></div><div><button {...bind('boost', 1)} className="bo">Boost</button><button {...bind('hand', 1)} className="hb">Slide</button><button {...bind('down', 1)} className="br">Brake</button><button {...bind('up', 1)} className="go">Gas</button></div></div>;
 }
 function Results({ rows, onAgain, onExit, net, host, best }) {
   const mine = rows.findIndex((r) => r.me);
@@ -41,7 +41,10 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
       {msg && h.count < 0 && !h.finished && <div className="warn" role="alert"><b>{msg}</b><span>{touch ? 'Use the menu to get back on the road' : 'Press R to get back on the road'}</span></div>}
       {h.finished > 0 && !rows && <div className="warn fin"><b>Finished {ord(pos)}</b><span>Waiting for the others</span></div>}
       {h.drift && (h.drift.cur > 40 || h.drift.last > 0) && <div className={`drift ${h.drift.cur > 40 ? '' : 'done'}`}>{(h.drift.cur > 40 ? h.drift.cur : h.drift.last).toLocaleString()}</div>}
-      <div className="speed"><strong>{h.kmh}</strong><span>km/h</span></div>
+      <div className={`speed ${h.boosting ? 'hot' : ''}`}><p><b>{h.gear}</b><strong>{h.kmh}</strong><span>km/h</span></p>
+        <i className="revs"><i style={{ transform: `scaleX(${Math.min(1, h.rpm)})` }} className={h.rpm > 0.9 ? 'red' : ''} /></i>
+        <i className="boost" role="meter" aria-label="Boost" aria-valuenow={Math.round(h.boost * 100)}><i style={{ transform: `scaleX(${h.boost})` }} /></i>
+        <small>{h.draft ? 'Slipstream' : h.boost > 0.25 ? (touch ? 'Boost ready' : 'Shift to boost') : 'Drift to fill boost'}</small></div>
       {isNet && <div className="talkbox">{typing ? <Chat autoFocus onDone={() => setTyping(false)} /> : recent.map((m) => <p key={m.at + m.id}><b>{m.name}</b> {m.text}</p>)}</div>}
       {!race && isNet && room && room.players.some((p) => p.drift) && <ol className="board">{[...room.players].filter((p) => p.drift).sort((a, b) => b.drift - a.drift).slice(0, 4).map((p) => <li key={p.id}>{p.name} <b>{p.drift.toLocaleString()}</b></li>)}</ol>}
       {touch && !rows && <TouchPad input={game.input} />}
@@ -49,7 +52,7 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
       {paused && !rows && <div className="results menu" role="dialog" aria-label="Paused"><h2>{isNet ? 'Options' : 'Paused'}</h2>
         <div className="stack"><button className="sign" onClick={onResume}>Keep driving</button><button className="plain" onClick={() => { onResume(); game.respawn(); }}>Put me back on the road</button><button className="plain" onClick={() => game.action('camera', true)}>Change camera</button><button className="plain" onClick={() => set({ settingsOpen: true })}>Settings</button>
           {isNet ? <>{room?.host === me && <button className="plain" onClick={() => tell('lobby')}>Bring everyone to the lobby</button>}<button className="link" onClick={leaveRoom}>Leave room</button></> : <><button className="plain" onClick={onAgain}>Restart</button><button className="link" onClick={onExit}>Quit to garage</button></>}</div>
-        {!touch && <p className="keys"><kbd>W A S D</kbd> drive <kbd>Space</kbd> slide <kbd>R</kbd> reset <kbd>C</kbd> camera{isNet && <> <kbd>M</kbd> mic <kbd>Enter</kbd> chat</>}</p>}</div>}
+        {!touch && <p className="keys"><kbd>W A S D</kbd> drive <kbd>Space</kbd> slide <kbd>Shift</kbd> boost <kbd>R</kbd> reset <kbd>C</kbd> camera{isNet && <> <kbd>M</kbd> mic <kbd>Enter</kbd> chat</>}</p>}</div>}
     </div>
   );
 }
