@@ -1,0 +1,25 @@
+{
+  "name": "dustline-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@fontsource-variable/overpass": "^6.0.0",
+    "@fontsource-variable/overpass-mono": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "socket.io-client": "^4.8.4",
+    "three": "^0.188.0",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "vite": "^8.4.6"
+  }
+}

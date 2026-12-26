@@ -1,0 +1,28 @@
+import { clamp } from '../sim/rng.js';
+const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand' };
+const ACTIONS = { KeyR: 'reset', KeyC: 'camera', KeyM: 'mic', Escape: 'menu', Enter: 'chat', KeyV: 'ptt' };
+
+export class Input {
+  constructor(onAction) {
+    this.down = {}; this.touch = { steer: 0, up: 0, down: 0, hand: 0 }; this.on = onAction; this.active = false; this.pad = {};
+    const typing = (e) => /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+    this.kd = (e) => {
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (this.active && KEYS[e.code]) { this.down[KEYS[e.code]] = 1; e.preventDefault(); }
+      const a = ACTIONS[e.code]; if (a && !e.repeat && (this.active || a === 'ptt')) { this.on(a, true); }
+    };
+    this.ku = (e) => { if (KEYS[e.code]) this.down[KEYS[e.code]] = 0; if (e.code === 'KeyV') this.on('ptt', false); };
+    this.bl = () => { this.down = {}; this.on('ptt', false); };
+    addEventListener('keydown', this.kd); addEventListener('keyup', this.ku); addEventListener('blur', this.bl);
+  }
+  read() {
+    const d = this.down, t = this.touch; let steer = (d.left ? 1 : 0) - (d.right ? 1 : 0) + t.steer, up = d.up || t.up || 0, dn = d.down || t.down || 0, hand = !!(d.hand || t.hand);
+    const p = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected && g.mapping === 'standard');
+    if (p) {
+      const ax = Math.abs(p.axes[0]) > 0.12 ? p.axes[0] : 0; steer -= Math.sign(ax) * Math.abs(ax) ** 1.4; up = Math.max(up, p.buttons[7].value, p.buttons[0].value); dn = Math.max(dn, p.buttons[6].value, p.buttons[1].value); hand ||= p.buttons[2].pressed || p.buttons[5].pressed;
+      for (const [b, a] of [[3, 'camera'], [8, 'reset'], [9, 'menu']]) { if (p.buttons[b].pressed && !this.pad[b] && this.active) this.on(a, true); this.pad[b] = p.buttons[b].pressed; }
+    }
+    return { steer: clamp(steer, -1, 1), throttle: up, brake: dn, hand };
+  }
+  dispose() { removeEventListener('keydown', this.kd); removeEventListener('keyup', this.ku); removeEventListener('blur', this.bl); }
+}

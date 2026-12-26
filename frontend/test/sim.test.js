@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MAPS, MAP_IDS } from '../src/sim/maps.js';
+import { CARS, CAR_IDS } from '../src/sim/cars.js';
+import { buildWorld, gridPose, locate } from '../src/sim/track.js';
+import { createCar, placeCar, stepCar } from '../src/sim/physics.js';
+import { botInput } from '../src/sim/bot.js';
+
+const DT = 1 / 120;
+const only = process.env.MAP;
+for (const id of only ? [only] : MAP_IDS) {
+  const w = buildWorld(id, MAPS[id]);
+  test(`${id}: road never runs into itself`, () => {
+    let min = Infinity;
+    for (let i = 0; i < w.n; i += 4) for (let j = i + 45; j < w.n - Math.max(0, 45 - i); j += 4) min = Math.min(min, Math.hypot(w.x[i] - w.x[j], w.z[i] - w.z[j]));
+    let grade = 0; for (let i = 0; i < w.n; i++) grade = Math.max(grade, Math.abs(w.y[(i + 1) % w.n] - w.y[i]) / w.ds);
+    console.log(id, 'length', w.length | 0, 'closest', min.toFixed(0), 'corners', w.corners.map((c) => (c.dir > 0 ? 'L' : 'R') + c.grade).join(' '), 'max grade', grade.toFixed(2), 'trees', w.props.trees.length);
+    assert.ok(min > 34, `sections ${min.toFixed(0)} m apart`); assert.ok(grade < 0.4);
+  });
+  test(`${id}: identical on every client`, () => { const b = buildWorld(id, MAPS[id]); assert.deepEqual(b.H, w.H); assert.deepEqual(b.props.trees, w.props.trees); });
+  test(`${id}: every car finishes a lap`, () => {
+    const rows = []; let best = 0;
+    for (const cid of CAR_IDS) {
+      const c = placeCar(createCar(CARS[cid], {}), w, gridPose(w, 0)); c.prog -= w.length;
+      let t = 0, off = 0, air = 0, vmax = 0, hits = 0;
+      while (c.prog < w.length && t < 240) {
+        stepCar(c, botInput(c, w, 0.95), DT, w); t += DT; if (c.off) off += DT; air = Math.max(air, c.air); best = Math.max(best, c.air); vmax = Math.max(vmax, c.vf); if (c.hit > 3) hits++;
+        assert.ok(Number.isFinite(c.x + c.y + c.z + c.yaw), 'state stayed finite');
+      }
+      rows.push(`${cid} ${t.toFixed(1)}s off ${off.toFixed(1)} air ${air.toFixed(2)} vmax ${(vmax * 3.6) | 0} hits ${hits}`);
+      assert.ok(t < 200, `${cid} did not finish: prog ${c.prog | 0}/${w.length | 0}`);
+    }
+    console.log(rows.join('\n'));
+    assert.ok(best > 0.35, `jumps launch the car (best air ${best.toFixed(2)}s)`);
+  });
+}
+test('driving across the map does not earn progress', () => {
+  const w = buildWorld('greenmoor', MAPS.greenmoor), c = placeCar(createCar(CARS.badger, {}), w, gridPose(w, 0));
+  const start = c.prog; Object.assign(c, { x: w.x[w.n >> 1], z: w.z[w.n >> 1] });
+  stepCar(c, { throttle: 0, brake: 0, steer: 0, hand: false }, DT, w);
+  assert.ok(Math.abs(c.prog - start) < 60); assert.equal(locate(w, c.x, c.z).i, w.n >> 1);
+});
+test('cruising: rejoining the road anywhere counts as road again', () => {
+  const w = buildWorld('greenmoor', MAPS.greenmoor), c = placeCar(createCar(CARS.badger, {}), w, gridPose(w, 0)), m = w.n >> 1; c.free = true;
+  Object.assign(c, { x: w.x[m], z: w.z[m], y: w.y[m] }); for (let i = 0; i < 3; i++) stepCar(c, { throttle: 0, brake: 0, steer: 0, hand: false }, DT, w);
+  assert.ok(Math.abs(c.idx - m) < 3); assert.equal(c.off, false);
+});
+test('a handbrake flick starts a slide that throttle and countersteer can hold', () => {
+  const w = buildWorld('greenmoor', MAPS.greenmoor); Object.assign(w, { height: () => 0 }); w.props.solid = new Map(); w.map = { ...w.map, half: 1e4 }; const rows = [];
+  for (const id of CAR_IDS) {
+    const c = placeCar(createCar(CARS[id], {}), w, { x: 0, y: 0, z: 0, yaw: 0 }); c.vz = 24; let hold = 0, peak = 0;
+    for (let t = 0; t < 3; t += DT) {
+      const flick = t < 0.45, want = 0.45, steer = flick ? 1 : Math.max(-1, Math.min(1, (want + c.slip) * 2.2));
+      stepCar(c, { throttle: flick ? 0 : 1, brake: 0, steer, hand: flick }, DT, w); peak = Math.max(peak, Math.abs(c.slip)); if (!flick && Math.abs(c.slip) > 0.2) hold += DT;
+    }
+    rows.push(`${id} peak ${(peak * 57.3) | 0}deg held ${hold.toFixed(2)}s exit ${(Math.hypot(c.vx, c.vz) * 3.6) | 0}km/h`); assert.ok(peak < 1.4 && Math.hypot(c.vx, c.vz) > 9, rows.at(-1));
+    assert.ok(hold > (CARS[id].tail < 0.9 ? 0.6 : 1), rows.at(-1)); // planted cars (Badger, Pip) are meant to grip up sooner
+  }
+  console.log(rows.join('\n'));
+});

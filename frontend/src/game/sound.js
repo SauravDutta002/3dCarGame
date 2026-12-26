@@ -1,0 +1,33 @@
+import { clamp } from '../sim/rng.js';
+/** Everything is synthesised, so there are no audio files to download. */
+export class Sound {
+  constructor() { this.vol = 0.6; this.remote = new Map(); }
+  wake() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const c = this.ctx = new A(); c.onerror = () => setTimeout(() => c.state !== 'closed' && c.resume().catch(() => {}), 800); // device unplugged or restarted
+    this.master = c.createGain(); this.master.gain.value = this.vol; this.master.connect(c.destination);
+    this.bus = c.createGain(); this.bus.gain.value = 0; this.bus.connect(this.master);
+    const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { b = b * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = b * 1.6; } this.noise = buf;
+    this.eng = this.engine(true); this.grav = this.hiss('lowpass', 420, 0.6); this.slide = this.hiss('bandpass', 1300, 0.8); this.wind = this.hiss('bandpass', 700, 0.4); this.rain = this.hiss('highpass', 2400, 0.3);
+  }
+  engine(full) {
+    const c = this.ctx, f = c.createBiquadFilter(), g = c.createGain(), os = (full ? [['sawtooth', 1], ['square', 0.5], ['sawtooth', 1.505]] : [['sawtooth', 1]]).map(([t, r]) => { const o = c.createOscillator(); o.type = t; o.frequency.value = 50 * r; o.connect(f); o.start(); return [o, r]; });
+    f.type = 'lowpass'; f.Q.value = 2; g.gain.value = 0; f.connect(g); g.connect(this.bus); return { f, g, os };
+  }
+  hiss(type, freq, q) { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(this.bus); s.start(0, Math.random()); return { f, g, s }; }
+  volume(v) { this.vol = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
+  drive(on) { if (this.bus) this.bus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.12); if (!on) { for (const e of this.remote.values()) { e.os.forEach(([o]) => o.stop()); e.g.disconnect(); } this.remote.clear(); } }
+  set(e, vf, thr, vol, top) {
+    const t = this.ctx.currentTime, r = clamp(Math.abs(vf) / top, 0, 1.05) * 5, gear = Math.min(4, Math.floor(r)), rpm = 0.32 + (gear ? 0.25 : 0) + (r - gear) * (gear ? 0.45 : 0.68), hz = 44 + rpm * 105;
+    e.os.forEach(([o, k]) => o.frequency.setTargetAtTime(hz * k, t, 0.05)); e.f.frequency.setTargetAtTime(240 + rpm * 700 + thr * 900, t, 0.06); e.g.gain.setTargetAtTime(vol * (0.5 + thr * 0.5), t, 0.06);
+  }
+  update(c, others, cam, look) {
+    if (!this.ctx) return; const t = this.ctx.currentTime, v = Math.abs(c.vf); this.set(this.eng, c.vf, c.thr, 0.1, c.spec.top);
+    this.grav.g.gain.setTargetAtTime(c.ground ? clamp(v / 45, 0, 1) * (c.off ? 0.5 : 0.28) : 0, t, 0.05); this.slide.g.gain.setTargetAtTime(c.ground ? clamp(Math.abs(c.slip) * 1.5 - 0.12 + c.hand * 0.2, 0, 1) * clamp(v / 18, 0, 1) * 0.3 : 0, t, 0.06);
+    this.wind.g.gain.setTargetAtTime(clamp(v / 50, 0, 1) ** 2 * 0.12, t, 0.1); this.rain.g.gain.setTargetAtTime(look.rain ? 0.05 : 0, t, 0.3);
+    for (const [id, o] of others) { const d = Math.hypot(o.x - cam.x, o.z - cam.z); let e = this.remote.get(id); if (!e) this.remote.set(id, (e = this.engine(false))); this.set(e, o.vf, o.thr ?? 1, 0.13 * clamp(1 - d / 70, 0, 1) ** 2, 45); }
+    for (const [id, e] of this.remote) if (!others.has(id)) { e.os.forEach(([o]) => o.stop()); e.g.disconnect(); this.remote.delete(id); }
+  }
+  beep(f, len = 0.16, vol = 0.18) { if (!this.ctx) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g); g.connect(this.master); o.start(); o.stop(t + len); }
+  thud(k) { if (!this.ctx) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime; s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = 180 + k * 40; g.gain.setValueAtTime(clamp(k / 12, 0.08, 0.9), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28); s.connect(f); f.connect(g); g.connect(this.master); s.start(0, Math.random()); s.stop(t + 0.3); }
+}
