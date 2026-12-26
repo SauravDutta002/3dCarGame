@@ -19,10 +19,10 @@ export default function Home({ onSolo }) {
     <main className="front">
       <h1>Dustline</h1>
       <nav className="post" aria-label="Play">
-        {invite && <button className="arrow go" disabled={!online || busy} onClick={async () => { if (!(await join(invite))) setInvite(''); }}><b>Join room {invite}</b><span>{online ? 'You’ve been invited' : state}</span></button>}
+        {invite && <button className="arrow go" data-full disabled={!online || busy} onClick={async () => { if (!(await join(invite))) setInvite(''); }}><b>Join room {invite}</b><span>{online ? 'You’ve been invited' : state}</span></button>}
         <button className={`arrow ${invite ? '' : 'go'}`} onClick={() => setView('friends')}><b>Play with friends</b><span>{rooms?.length ? `${rooms.length} open ${rooms.length === 1 ? 'room' : 'rooms'}, live voice` : 'Rooms for 8, live voice'}</span></button>
         <button className="arrow" onClick={() => solos('race')}><b>Solo race</b><span>Beat the clock and up to 7 rivals</span></button>
-        <button className="arrow" onClick={() => solos('cruise')}><b>Cruise</b><span>No clock. Just slides and scenery</span></button>
+        <button className="arrow" onClick={() => solos('cruise')}><b>Cruise</b><span>Free driving, or fly a drone</span></button>
       </nav>
     </main></>;
 
@@ -50,9 +50,10 @@ export default function Home({ onSolo }) {
           <p className="best">Your best lap here <b>{fmt(bests.get(solo.map))}</b></p>
           <div className="pair"><Segments label="Laps" value={solo.laps} onChange={(laps) => setSolo({ laps })} options={[1, 2, 3, 5].map((n) => [n, n])} /><Segments label="Rivals" value={solo.bots} onChange={(bots) => setSolo({ bots })} options={[0, 3, 5, 7].map((n) => [n, n])} /></div>
           <Segments label="Rival pace" value={solo.level} onChange={(level) => setSolo({ level })} options={[[0, 'Relaxed'], [1, 'Quick'], [2, 'Flat out']]} />
-        </> : <p className="note">Hold a slide to build a drift score. Sliding also fills your boost.</p>}
+        </> : <><Segments label="Take out" value={solo.role} onChange={(role) => setSolo({ role })} options={[['car', 'My car'], ['drone', 'FPV drone']]} />
+          <p className="note">{solo.role === 'drone' ? 'Fly a drone and chase AI cars around the stage.' : 'Hold a slide to build a drift score. Sliding also fills your boost.'}</p></>}
       </div>}
-      <footer>{view === 'friends' ? <button className="sign wide" disabled={!online || busy} onClick={() => go(() => createRoom({ ...mk, map: solo.map, laps: solo.laps, name: `${useStore.getState().profile.name || 'Open'}’s ${mk.mode}` }))}>Create room</button>
-        : <button className="sign wide" disabled={loading} onClick={onSolo}>{race ? 'Start race' : 'Start cruising'}</button>}</footer>
+      <footer>{view === 'friends' ? <button data-full className="sign wide" disabled={!online || busy} onClick={() => go(() => createRoom({ ...mk, map: solo.map, laps: solo.laps, name: `${useStore.getState().profile.name || 'Open'}’s ${mk.mode}` }))}>Create room</button>
+        : <button className="sign wide" data-full disabled={loading} onClick={onSolo}>{race ? 'Start race' : solo.role === 'drone' ? 'Take off' : 'Start cruising'}</button>}</footer>
     </main></>;
 }

@@ -44,17 +44,19 @@ export class Skids {
 export class PaintPass {
   constructor(renderer, msaa) {
     this.r = renderer; this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: msaa }); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this.mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: this.rt.texture }, p: { value: new THREE.Vector2() }, k: { value: 1 } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `varying vec2 u; uniform sampler2D t; uniform vec2 p; uniform float k;
+    this.mat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: this.rt.texture }, p: { value: new THREE.Vector2() }, k: { value: 1 }, mb: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `varying vec2 u; uniform sampler2D t; uniform vec2 p; uniform float k, mb;
         vec4 best; void quad(vec2 s){ vec3 m = vec3(0.0), q = vec3(0.0); for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { vec3 c = min(texture2D(t, u + vec2(float(i), float(j)) * s * p * 1.35).rgb, 4.0); m += c; q += c * c; } m /= 9.0; q = abs(q / 9.0 - m * m); float v = q.r + q.g + q.b; if (v < best.a) best = vec4(m, v); }
         void main(){ vec4 o = texture2D(t, u); vec3 c = o.rgb;
           if (k > 0.0) { best = vec4(o.rgb, 1e9); quad(vec2(1.0, 1.0)); quad(vec2(-1.0, 1.0)); quad(vec2(1.0, -1.0)); quad(vec2(-1.0, -1.0)); c = mix(o.rgb, best.rgb, k * smoothstep(0.2, 0.95, o.a)); }
+          if (mb > 0.0) { // streak outward from the vanishing point; cars (alpha 0) stay sharp and do not smear
+            vec2 dv = u - vec2(0.5, 0.56); float s = mb * smoothstep(0.1, 0.62, length(dv)) * o.a, ww = 1.0; vec3 acc = c; for (int i = 1; i < 8; i++) { vec4 q = texture2D(t, u - dv * s * float(i) * 0.024); acc += min(q.rgb, 4.0) * q.a; ww += q.a; } c = mix(c, acc / ww, smoothstep(0.0, 0.12, s)); }
           c = c / (1.0 + max(max(c.r, max(c.g, c.b)) - 0.85, 0.0)); float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, 0.98);
           vec2 q = u - 0.5; c *= 1.0 - dot(q, q) * 0.42; gl_FragColor = vec4(c, 1.0); #include <colorspace_fragment>
         }`.replace('; #include', ';\n#include') });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.mesh.frustumCulled = false;
   }
   size(w, h) { this.rt.setSize(w, h); this.mat.uniforms.p.value.set(1 / w, 1 / h); }
-  render(scene, camera, k) { this.mat.uniforms.k.value = k; this.r.setRenderTarget(this.rt); this.r.render(scene, camera); this.r.setRenderTarget(null); this.r.render(this.mesh, this.cam); }
+  render(scene, camera, k, blur = 0) { this.mat.uniforms.k.value = k; this.mat.uniforms.mb.value = blur; this.r.setRenderTarget(this.rt); this.r.render(scene, camera); this.r.setRenderTarget(null); this.r.render(this.mesh, this.cam); }
   dispose() { this.rt.dispose(); this.mat.dispose(); this.mesh.geometry.dispose(); }
 }

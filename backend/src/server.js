@@ -71,6 +71,7 @@ export function start({ port = 0, env = process.env, minLap } = {}) {
     on('leave', okMisc, (_, ack) => { exit(); ack({ ok: true }); });
     on('profile', okMisc, guard((d) => { if (me.driving) return 'Change cars back in the lobby.'; Object.assign(me, cleanProfile(d, me)); room.sync(); }));
     on('ready', okMisc, guard((v) => { me.ready = !!v; room.sync(); }));
+    on('role', okMisc, guard((r) => room.setRole(me.id, r)));
     on('mic', okMisc, guard((v) => { me.mic = !!v; room.sync(); }));
     on('configure', okMisc, guard((d) => room.configure(me.id, d || {})));
     on('start', okMisc, guard(() => room.start(me.id)));

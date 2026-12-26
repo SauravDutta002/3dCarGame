@@ -9,14 +9,14 @@ if (!CAR_IDS.includes(profile.car)) profile.car = 'kestrel';
 
 export const useStore = create((set) => ({
   profile,
-  settings: load('dl.settings', { quality: touch ? 'low' : 'medium', paint: true, sfx: 0.6, voice: 1, ptt: false, camera: 0 }),
+  settings: load('dl.settings', { quality: touch ? 'low' : 'medium', paint: true, sfx: 0.6, voice: 1, ptt: false, camera: 0, full: true, blur: true }),
   touch,
-  solo: load('dl.solo', { mode: 'race', map: 'dustbone', laps: 2, bots: 5, level: 1 }),
+  solo: load('dl.solo', { mode: 'race', map: 'dustbone', laps: 2, bots: 5, level: 1, role: 'car' }),
   net: 'idle', // idle | connecting | online | lost
   me: null, room: null, rooms: null, chat: [], toast: null,
   voice: { on: false, busy: false, error: null, talking: {}, muted: {}, link: {} },
   screen: 'home', // home | room | drive
-  loading: true, session: null, hud: null, result: null, paused: false, settingsOpen: false,
+  loading: true, session: null, hud: null, result: null, paused: false, rot: false, settingsOpen: false,
   setProfile: (p) => set((s) => { const profile = { ...s.profile, ...p }; save('dl.profile', profile); return { profile }; }),
   setSettings: (p) => set((s) => { const settings = { ...s.settings, ...p }; save('dl.settings', settings); return { settings }; }),
   setSolo: (p) => set((s) => { const solo = { ...s.solo, ...p }; save('dl.solo', solo); return { solo }; }),

@@ -30,5 +30,23 @@ export const MAPS = {
     hills: { amp: 38, scale: 180, ridge: 0.25 }, jumps: [[0.21, 2.1], [0.66, 2.2]],
     surface: { road: 0.7, off: 0.56, offDrag: 0.62 }, fences: true,
   },
+  frostlake: {
+    name: 'Frostlake', blurb: 'Flat out across a frozen lake', seed: 97, half: 7.5, density: 620, crowd: true,
+    pts: [[0,-420],[200,-430],[370,-350],[430,-170],[360,10],[420,200],[330,370],[130,410],[-30,330],[-50,170],[80,50],[110,-110],[-20,-210],[-180,-130],[-200,60],[-230,240],[-370,320],[-450,160],[-420,-60],[-430,-270],[-240,-390]],
+    hills: { amp: 26, scale: 210, ridge: 0 }, lake: -1.5, jumps: [[0.12, 1.6], [0.8, 1.8]],
+    surface: { road: 0.66, off: 0.55, offDrag: 0.5 },
+  },
+  northlight: {
+    name: 'Northlight', blurb: 'Night stage under the aurora. Headlights on', seed: 113, half: 6.5, density: 1050, crowd: true, night: true,
+    pts: [[-120,-410],[80,-430],[240,-350],[230,-200],[100,-130],[160,10],[330,0],[440,110],[400,290],[240,330],[120,220],[-10,310],[-150,420],[-330,400],[-430,260],[-330,130],[-170,120],[-130,-20],[-270,-80],[-430,-140],[-410,-320],[-270,-400]],
+    hills: { amp: 40, scale: 190, ridge: 0.25 }, jumps: [[0.05, 1.8], [0.5, 1.9]],
+    surface: { road: 0.74, off: 0.58, offDrag: 0.58 }, fences: true,
+  },
+  stormgap: {
+    name: 'Storm Gap', blurb: 'A blizzard in a mountain pass. Trust the signs', seed: 131, half: 6, density: 900,
+    pts: [[60,-400],[240,-420],[400,-310],[420,-110],[270,-40],[120,-120],[0,-30],[60,130],[230,130],[390,220],[380,380],[200,420],[40,320],[-110,390],[-290,420],[-420,310],[-340,170],[-180,190],[-140,40],[-300,-30],[-430,-140],[-380,-310],[-200,-260],[-90,-340]],
+    hills: { amp: 58, scale: 170, ridge: 0.45 }, jumps: [[0.4, 1.9], [0.75, 2]],
+    surface: { road: 0.72, off: 0.54, offDrag: 0.64 }, fences: true,
+  },
 };
 export const MAP_IDS = Object.keys(MAPS);

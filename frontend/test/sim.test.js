@@ -4,6 +4,7 @@ import { MAPS, MAP_IDS } from '../src/sim/maps.js';
 import { CARS, CAR_IDS } from '../src/sim/cars.js';
 import { buildWorld, gridPose, locate } from '../src/sim/track.js';
 import { createCar, placeCar, stepCar } from '../src/sim/physics.js';
+import { createDrone, stepDrone } from '../src/sim/drone.js';
 import { botInput } from '../src/sim/bot.js';
 
 const DT = 1 / 120;
@@ -64,4 +65,10 @@ test('steering is proportional and boost has to be earned', () => {
   const half = turn(0.5), full = turn(1); assert.ok(half > full * 0.4 && half < full * 0.65, `half lock ${half.toFixed(2)}, full lock ${full.toFixed(2)}`); assert.ok(turn(-1) < 0);
   const c = placeCar(createCar(CARS.kestrel, {}), w, { x: 0, y: 0, z: 0, yaw: 0 }); let t = 0; for (; t < 20 && c.boost > 0; t += DT) stepCar(c, { throttle: 1, brake: 0, steer: 0, hand: false, boost: true }, DT, w);
   assert.ok(t < 1.5); for (let i = 0; i < 600; i++) stepCar(c, { throttle: 1, brake: 0, steer: 0, hand: false }, DT, w); assert.equal(c.boost, 0, 'driving straight earns nothing');
+});
+test('drone hovers, outruns every car, turns, and survives the ground', () => {
+  const w = buildWorld('greenmoor', MAPS.greenmoor), idle = { pitch: 0, roll: 0, yaw: 0, lift: 0 }, run = (c, i, s) => { for (let t = 0; t < s; t += DT) stepDrone(c, { ...idle, ...i }, DT, w); return c; }, at = () => createDrone({ x: -300, y: w.height(-300, -300) + 70, z: -300, yaw: Math.PI / 4 });
+  const h = at(), y = h.y; run(h, {}, 4); assert.ok(Math.abs(h.y - y) < 0.1 && Math.hypot(h.vx, h.vz) < 0.1, 'holds position');
+  const f = run(at(), { pitch: 1 }, 7), v = Math.hypot(f.vx, f.vz), best = Math.max(...CAR_IDS.map((i) => CARS[i].top)); console.log('drone', (v * 3.6) | 0, 'km/h, fastest car', (best * 3.6) | 0); assert.ok(v > best);
+  assert.ok(run(at(), { yaw: 1 }, 0.5).yaw > 1.2); const d = run(at(), { lift: -1, pitch: 0.4 }, 9); assert.ok(d.y >= w.height(d.x, d.z) + 0.4 && Number.isFinite(d.y));
 });

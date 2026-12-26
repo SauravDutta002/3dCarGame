@@ -68,6 +68,16 @@ test('a race survives everyone dropping at once', async () => {
   assert.equal(R.room.phase, 'countdown'); assert.equal(R.room.host, A.id); assert.ok(R.room.players[0].driving);
 });
 
+test('drone pilots fly along without racing', async () => {
+  const [a, b] = await Promise.all([client(), client()]), A = await ask(a, 'create', { room: { mode: 'race', laps: 1, map: 'northlight' }, profile: { name: 'Car' } }), B = await ask(b, 'join', { code: A.room.code, profile: { name: 'Fly' } });
+  assert.equal(A.room.map, 'northlight'); await ask(a, 'role', 'drone'); await ask(b, 'role', 'drone'); await ask(b, 'ready', true);
+  assert.match((await ask(a, 'start', 0)).error, /has to drive/); await ask(a, 'role', 'car'); assert.ok((await ask(a, 'start', 0)).ok);
+  await until(() => b.room.phase === 'racing'); const of = (id) => b.room.players.find((p) => p.id === id); assert.equal(of(A.id).slot, 0); assert.equal(of(B.id).role, 'drone');
+  assert.match((await ask(b, 'role', 'car')).error, /once this race/); await sleep(60); await ask(b, 'lap', 1); assert.equal(b.room.results.length, 0);
+  let seen; a.on('s', (t, m) => { if (m[B.id]) seen = m[B.id]; }); b.emit('s', Array(14).fill(2)); await until(() => seen);
+  await ask(a, 'lap', 1); await until(() => b.room.phase === 'results'); assert.deepEqual(b.room.results.map((r) => r.name), ['Car']);
+});
+
 test('origins and ICE config', () => {
   assert.ok(originAllowed('https://x-git-1.vercel.app', ['https://*.vercel.app'])); assert.ok(!originAllowed('https://evil.com/.vercel.app', ['https://*.vercel.app']));
   assert.ok(!originAllowed('https://a.com', ['https://b.com'])); assert.equal(iceServers({ TURN_URLS: 'turn:a, turns:b', TURN_USERNAME: 'u' })[1].urls.length, 2);

@@ -1,8 +1,8 @@
 import { clamp, wrapAngle } from './rng.js';
 import { locate, HALF } from './track.js';
 
-const G = 13;
-export const LATERAL = 15.5; // m/s² of cornering on a perfect surface
+const G = 14.5;
+export const LATERAL = 17.5; // m/s² of cornering on a perfect surface
 
 /** Fastest yaw rate the front tyres can ask for. Steering input scales this directly, so half lock means half the turn at any speed. */
 export function turnLimit(c, w, brake = 0, throttle = 1) {
@@ -48,7 +48,7 @@ export function stepCar(c, input, dt, w, others) {
     if (input.throttle > 0) { if (vf < top) vf += input.throttle * S.accel * traction * (1 - Math.max(0, vf / top) ** 2) * dt; }
     if (c.boosting) vf += vf < top ? 8.5 * dt : 0; else if (c.draft && input.throttle && vf < top) vf += 1.6 * c.draft * dt;
     if (vf > top) vf -= (vf - top) * 1.6 * dt; // bleeding speed off-road rather than hitting a wall
-    if (input.brake > 0) { if (vf > 0.6) vf = Math.max(0, vf - input.brake * 17 * grip * dt); else if (!input.throttle) vf = Math.max(-9, vf - input.brake * 7 * dt); }
+    if (input.brake > 0) { if (vf > 0.6) vf = Math.max(0, vf - input.brake * 22 * grip * dt); else if (!input.throttle) vf = Math.max(-9, vf - input.brake * 7 * dt); }
     if (input.hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5.5 * grip * dt);
     const coast = input.throttle ? 0.25 : 1.6; vf -= Math.sign(vf) * Math.min(Math.abs(vf), coast * dt);
     if (Math.abs(vf) > 1 || Math.abs(slopeF) > 0.12) vf -= clamp(slopeF, -0.5, 0.5) * 7 * dt;
@@ -113,7 +113,7 @@ export function stepCar(c, input, dt, w, others) {
 /** 0..1: how well tucked in behind another car we are. */
 function slipstream(c, others) {
   if (!others || c.vf < 18) return 0; const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw); let best = 0;
-  for (const o of others) { if (o === c) continue; const dx = o.x - c.x, dz = o.z - c.z, a = dx * fx + dz * fz, s = Math.abs(dx * fz - dz * fx); if (a > 3 && a < 20 && s < 2.4 && (o.vx || 0) * fx + (o.vz || 0) * fz > 14) best = Math.max(best, (1 - s / 2.4) * (1 - (a - 3) / 22)); }
+  for (const o of others) { if (o === c || o.drone) continue; const dx = o.x - c.x, dz = o.z - c.z, a = dx * fx + dz * fz, s = Math.abs(dx * fz - dz * fx); if (a > 3 && a < 20 && s < 2.4 && (o.vx || 0) * fx + (o.vz || 0) * fz > 14) best = Math.max(best, (1 - s / 2.4) * (1 - (a - 3) / 22)); }
   return best;
 }
 function bounce(c, nx, nz, depth, keep = 0.25) {
@@ -140,7 +140,7 @@ function collide(c, w, others) {
     }
   }
   if (others) for (const o of others) {
-    if (o === c || Math.abs(o.y - c.y) > 1.6) continue;
+    if (o === c || o.drone || Math.abs(o.y - c.y) > 1.6) continue;
     const dx = c.x - o.x, dz = c.z - o.z, d = Math.hypot(dx, dz) || 1e-3;
     if (d < 2.5) {
       const nx = dx / d, nz = dz / d, rel = (c.vx - (o.vx || 0)) * nx + (c.vz - (o.vz || 0)) * nz, share = (o.spec?.mass || 1) / ((o.spec?.mass || 1) + c.spec.mass);

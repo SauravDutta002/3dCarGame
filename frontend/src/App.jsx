@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore, get, set, toast, bests } from './store.js';
 import { Game } from './game/Game.js';
 import { net, send, tell, voice, toggleMic, pushToTalk } from './net/client.js';
+import { useShape } from './immersive.js';
 import Home from './ui/Home.jsx';
 import Garage from './ui/Garage.jsx';
 import Room from './ui/Room.jsx';
@@ -11,6 +12,8 @@ import Settings from './ui/Settings.jsx';
 export default function App() {
   const canvas = useRef(), [game, setGame] = useState(null), [fail, setFail] = useState(false);
   const { screen, room, me, profile, settings, solo, loading, settingsOpen, paused, toast: msg } = useStore();
+
+  const shape = useShape(screen === 'drive');
 
   useEffect(() => {
     let g; try {
@@ -45,13 +48,13 @@ export default function App() {
     set({ session, screen: 'drive', hud: null, result: null, paused: false }); game.offset = session.kind === 'net' ? net.offset : 0;
     try { await game.start(session); } catch (e) { console.error(e); toast('Could not load the cars. Check your connection.'); if (session.kind === 'solo') set({ screen: 'home' }); }
   }, [game]);
-  const startSolo = useCallback(() => { const { solo: s, profile: p } = get(); begin({ kind: 'solo', ...s, profile: { ...p, name: '' }, slot: s.mode === 'race' ? s.bots : 0, startAt: Date.now() + (s.mode === 'race' ? 4600 : 0) }); }, [begin]);
+  const startSolo = useCallback(() => { const { solo: s, profile: p } = get(); begin({ kind: 'solo', ...s, role: s.mode === 'cruise' ? s.role : 'car', profile: { ...p, name: '' }, slot: s.mode === 'race' ? s.bots : 0, startAt: Date.now() + (s.mode === 'race' ? 4600 : 0) }); }, [begin]);
 
   // the room's phase drives what is on screen
   const mine = room?.players.find((p) => p.id === me), live = !!mine?.driving && ['countdown', 'racing', 'cruise', 'results'].includes(room.phase);
   useEffect(() => {
     if (!game || !room) return;
-    if (live && screen !== 'drive' && room.phase !== 'results') begin({ kind: 'net', mode: room.mode, map: room.map, laps: room.laps, slot: mine.slot, startAt: room.startAt || Date.now(), me, profile: { car: mine.car, color: mine.color, number: mine.number }, players: room.players });
+    if (live && room.phase !== 'results' && (screen !== 'drive' || (get().session?.role || 'car') !== mine.role)) begin({ kind: 'net', mode: room.mode, map: room.map, laps: room.laps, role: mine.role, slot: mine.slot, startAt: room.startAt || Date.now(), me, profile: { car: mine.car, color: mine.color, number: mine.number }, players: room.players });
     else if (!live && screen === 'drive') { game.stop(); set({ screen: 'room', session: null, hud: null, paused: false }); }
     else if (screen === 'drive') game.setPlayers(room.players);
   }, [game, room, live, screen, me, begin, mine]);
@@ -60,7 +63,7 @@ export default function App() {
   const change = (p) => { get().setProfile(p); game?.showCar(get().profile); if (get().room) { clearTimeout(change.t); change.t = setTimeout(() => tell('profile', get().profile), 250); } };
   const exit = () => { game.stop(); set({ screen: 'home', session: null, hud: null, result: null, paused: false }); };
   return (
-    <div className={`app ${screen}`}>
+    <div className={`app ${screen} ${shape}`}>
       <canvas ref={canvas} aria-label="Game view" />
       {fail ? <main className="sheet"><h1>Dustline</h1><p className="note">This browser could not start 3D graphics. Turn on hardware acceleration in its settings, or try another browser.</p></main> : <>
         {screen === 'home' && <Home onSolo={startSolo} />}{screen === 'room' && <Room />}

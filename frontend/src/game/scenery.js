@@ -37,11 +37,11 @@ function roadField(w) {
 function terrain(w, L) {
   const mat = new THREE.MeshLambertMaterial({ color: '#fff' }), field = roadField(w);
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uField: { value: field }, uNoise: { value: noiseTexture() }, uA: { value: C(L.a) }, uB: { value: C(L.b) }, uSlope: { value: C(L.slope) }, uRoad: { value: C(L.road) }, uRut: { value: C(L.rut) }, uHalf: { value: w.map.half }, uWet: { value: L.rain ? 1 : 0 } });
+    Object.assign(s.uniforms, { uField: { value: field }, uNoise: { value: noiseTexture() }, uA: { value: C(L.a) }, uB: { value: C(L.b) }, uSlope: { value: C(L.slope) }, uRoad: { value: C(L.road) }, uRut: { value: C(L.rut) }, uHalf: { value: w.map.half }, uWet: { value: L.rain ? 1 : 0 }, uIce: { value: C(L.ice || '#fff') }, uLake: { value: w.map.lake ?? -999 } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying float vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position; vUp = normal.y;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vW; varying float vUp;
-      uniform sampler2D uField, uNoise; uniform vec3 uA, uB, uSlope, uRoad, uRut; uniform float uHalf, uWet;
+      uniform sampler2D uField, uNoise; uniform vec3 uA, uB, uSlope, uRoad, uRut; uniform float uHalf, uWet, uLake; uniform vec3 uIce;
       float bump(float x, float c, float r){ float d = (x - c) / r; return exp(-d * d); }`)
       .replace('#include <color_fragment>', `
       vec3 n1 = texture2D(uNoise, vW.xz / 97.0).rgb, n2 = texture2D(uNoise, vW.xz / 19.0).rgb, n3 = texture2D(uNoise, vW.zx / 4.3).rgb;
@@ -56,7 +56,14 @@ function terrain(w, L) {
       vec3 r = uRoad * (0.9 + 0.2 * n3.r) * (0.93 + 0.14 * n2.r);
       r = mix(r, uRut, rut * (0.35 + 0.5 * n2.g)); r = mix(r, uRoad * 1.08, bump(d, uHalf - 0.9, 0.7) * 0.5);
       r = mix(r, uRut * 0.72, uWet * smoothstep(0.56, 0.7, n2.r) * 0.75);
-      diffuseColor.rgb = mix(g, r, road);`);
+      float ice = uLake > -900.0 ? smoothstep(uLake + 0.35, uLake + 0.08, vW.y) * smoothstep(0.4, 0.62, n1.g * 0.5 + n2.r * 0.5 + 0.16) : 0.0;
+      vec3 iceC = uIce * (0.82 + 0.34 * n1.r); iceC = mix(iceC, vec3(0.9, 0.96, 1.0), 0.6 * smoothstep(0.035, 0.0, abs(n2.g - 0.5)));
+      g = mix(g, iceC, ice); r = mix(r, mix(iceC, uRoad, 0.45), ice * 0.8);
+      diffuseColor.rgb = mix(g, r, road);
+      float relief = mix(n3.r * 0.09 + n2.g * 0.12, n3.r * 0.05 - rut * 0.06, road) * (1.0 - ice);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+        float near = 1.0 - smoothstep(18.0, 60.0, length(vViewPosition)); vec3 gr = sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2) * near * ${L.night ? '0.3' : '1.0'}; normal = normalize(abs(det) * normal - gr); }`);
   };
   const group = new THREE.Group(), T = 8, per = (GRID - 1) / T, nor = new Float32Array(GRID * GRID * 3), v = new THREE.Vector3();
   for (let z = 0; z < GRID; z++) for (let x = 0; x < GRID; x++) {
@@ -99,12 +106,12 @@ function deadTree(seed) {
   grow(new V(0, -0.3, 0), new V((r() - 0.5) * 0.2, 1, (r() - 0.5) * 0.2).normalize(), 3.6, 0.3, 0); return mergeGeometries(out);
 }
 function pine(seed, snow) {
-  const r = rng(seed), out = [limb(new THREE.Vector3(0, -0.4, 0), new THREE.Vector3(0, 2.4, 0), 0.24, 0.17, '#5a4334')], tiers = 5, dark = C(snow ? '#3e5b50' : '#2f4a38'), lite = C(snow ? '#f0f4f8' : '#5f7d4c');
+  const r = rng(seed), out = [limb(new THREE.Vector3(0, -0.4, 0), new THREE.Vector3(0, 2.4, 0), 0.24, 0.17, '#5a4334')], tiers = 5, dark = C(snow ? '#2f4a40' : '#2f4a38'), lite = C(snow ? '#f0f4f8' : '#5f7d4c');
   for (let t = 0; t < tiers; t++) {
     const rad = 2.1 - t * 0.38, y = 1.5 + t * 1.25, n = 9, g = new THREE.ConeGeometry(rad, 2.3, n, 1, true), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) { const k = i % (n + 1) === n ? 0 : i % (n + 1), j = k % 2 ? 0.72 : 1.08; p.setXYZ(i, p.getX(i) * j, p.getY(i) + (k % 2 ? 0.28 : -0.12), p.getZ(i) * j); }
     g.rotateY(r() * 6); g.translate((r() - 0.5) * 0.15, y + 1.1, (r() - 0.5) * 0.15); g.computeVertexNormals();
-    out.push(tint(g, (o, x, yy, z) => { const rr = Math.hypot(x, z) / rad; o.copy(dark).lerp(lite, snow ? (rr < 0.5 || r() < 0.42 ? 0.85 : 0.12) : rr * 0.55 + t * 0.06); }));
+    out.push(tint(g, (o, x, yy, z) => { const rr = Math.hypot(x, z) / rad; o.copy(dark).lerp(lite, snow ? (rr < 0.22 || r() < 0.24 ? 0.8 : 0.08) : rr * 0.55 + t * 0.06); }));
   }
   return mergeGeometries(out);
 }
@@ -124,21 +131,26 @@ const TREES = { dead: deadTree, pine: (s) => pine(s), snowpine: (s) => pine(s, t
 function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
 
 function sky(L) {
-  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: C(L.top) }, b: { value: C(L.horizon) }, f: { value: C(L.fog) }, n: { value: noiseTexture() }, k: { value: L.cloud }, t: { value: 0 }, s: { value: new THREE.Vector3(...L.dir).normalize() }, sc: { value: C(L.sun) } },
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: C(L.top) }, b: { value: C(L.horizon) }, f: { value: C(L.fog) }, n: { value: noiseTexture() }, k: { value: L.cloud }, au: { value: L.night ? 1 : 0 }, t: { value: 0 }, s: { value: new THREE.Vector3(...L.dir).normalize() }, sc: { value: C(L.sun) } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }',
-    fragmentShader: `varying vec3 d; uniform vec3 a, b, f, s, sc; uniform sampler2D n; uniform float k, t;
+    fragmentShader: `varying vec3 d; uniform vec3 a, b, f, s, sc; uniform sampler2D n; uniform float k, t, au;
       void main(){ vec3 v = normalize(d); float h = max(v.y, 0.0); vec3 c = mix(b, a, pow(h, 0.55)); vec2 p = v.xz / (h + 0.22) * 0.16 + t * 0.0012;
         float q = texture2D(n, p).r * 0.65 + texture2D(n, p * 2.7 + 0.3).r * 0.35; float cl = smoothstep(0.75 - k * 0.42, 0.95 - k * 0.3, q) * smoothstep(0.02, 0.25, h);
-        c = mix(c, mix(b, vec3(1.0), 0.55), cl * 0.8); c += sc * pow(max(dot(v, s), 0.0), 24.0) * 0.18; c = mix(f, c, smoothstep(-0.01, 0.16, v.y)); gl_FragColor = vec4(c, 1.0); }` });
+        c = mix(c, mix(b, vec3(1.0), 0.55), cl * 0.8); c += sc * pow(max(dot(v, s), 0.0), 24.0) * 0.18; c = mix(f, c, smoothstep(-0.01, 0.16, v.y));  
+        if (au > 0.0) { // stars, then two drifting curtains of light
+          float st = texture2D(n, v.xz / (h + 0.4) * 3.7).b; c += vec3(0.8, 0.9, 1.0) * smoothstep(0.965, 1.0, st) * smoothstep(0.1, 0.4, h) * 0.7;
+          vec2 q2 = v.xz / (h + 0.3); for (int i = 0; i < 2; i++) { float f = float(i); float w = texture2D(n, q2 * (0.07 + f * 0.03) + vec2(t * 0.0022, f * 0.37 - t * 0.0012)).r; float ray = 0.55 + 0.45 * texture2D(n, vec2(atan(v.x, v.z) * 2.2 + f, t * 0.006)).g;
+            float band = smoothstep(0.13, 0.0, abs(w - 0.5)) * smoothstep(0.04, 0.24, h) * smoothstep(0.95, 0.35, h); c += mix(vec3(0.1, 0.95, 0.5), vec3(0.5, 0.25, 0.95), clamp(h * 1.5 + f * 0.25, 0.0, 1.0)) * band * ray * (0.75 - f * 0.25); } }
+        gl_FragColor = vec4(c, 1.0); }` });
   const o = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 16), m); o.frustumCulled = false; o.renderOrder = -10; return o;
 }
 
 function precipitation(L) {
-  const N = L.rain ? 2600 : 1800, r = rng(5), box = 44, seg = L.rain ? 2 : 1, p = new Float32Array(N * 3 * seg), e = new Float32Array(N * seg);
+  const N = L.rain ? 2600 : L.storm ? 5200 : 1800, r = rng(5), box = 44, seg = L.rain ? 2 : 1, p = new Float32Array(N * 3 * seg), e = new Float32Array(N * seg);
   for (let i = 0; i < N; i++) { const q = [r() * box, r() * box, r() * box]; for (let k = 0; k < seg; k++) { p.set(q, (i * seg + k) * 3); e[i * seg + k] = k; } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('e', new THREE.BufferAttribute(e, 1));
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, c: { value: new THREE.Vector3() }, px: { value: 1 } },
-    vertexShader: `attribute float e; uniform float t, px; uniform vec3 c; varying float al; void main(){ vec3 q = position; ${L.rain ? 'q.y -= t * 26.0; q.x += t * 3.0;' : 'q.y -= t * 2.6; q.x += sin(t * 0.7 + position.z) * 1.2 + t * 2.0;'}
+    vertexShader: `attribute float e; uniform float t, px; uniform vec3 c; varying float al; void main(){ vec3 q = position; ${L.rain ? 'q.y -= t * 26.0; q.x += t * 3.0;' : L.storm ? 'q.y -= t * 5.0; q.x += sin(t * 0.9 + position.z) * 1.5 + t * 15.0; q.z += t * 5.0;' : 'q.y -= t * 2.6; q.x += sin(t * 0.7 + position.z) * 1.2 + t * 2.0;'}
       vec3 o = c - ${(box / 2).toFixed(1)}; q = mod(q - o, ${box.toFixed(1)}) + o; ${L.rain ? 'q += e * vec3(-0.09, 0.8, 0.0);' : ''} vec4 mv = viewMatrix * vec4(q, 1.0); al = smoothstep(1.0, 4.0, -mv.z) * (1.0 - smoothstep(14.0, 22.0, -mv.z)); gl_Position = projectionMatrix * mv; gl_PointSize = px * 60.0 / -mv.z; }`,
     fragmentShader: `varying float al; void main(){ ${L.rain ? 'gl_FragColor = vec4(0.86, 0.92, 0.95, al * 0.3);' : 'float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(1.0), al * smoothstep(0.5, 0.2, d) * 0.9);'} }` });
   const o = L.rain ? new THREE.LineSegments(g, m) : new THREE.Points(g, m); o.frustumCulled = false; return o;
@@ -223,7 +235,7 @@ export function buildScenery(w, q) {
   root.add(sun, sun.target, hemi);
   const f = new THREE.Vector3(), step = (2 * R) / q.shadow;
   return {
-    root, look: L, fog: new THREE.Fog(L.fog, L.near, L.far * q.fogMul), sun,
+    root, dome, look: L, fog: new THREE.Fog(L.fog, L.near, L.far * q.fogMul), sun,
     update(t, camera, focus, px) {
       dome.position.copy(camera.position); dome.material.uniforms.t.value = t;
       if (rain) { rain.material.uniforms.t.value = t; rain.material.uniforms.c.value.copy(camera.position); rain.material.uniforms.px.value = px; }

@@ -13,7 +13,7 @@ export function Person({ p, me, host, compact }) {
   return (
     <li className={`${talk ? 'talk' : ''} ${p.online ? '' : 'away'}`}>
       <b className="plate" style={{ borderColor: p.color }}>{p.number}</b>
-      <div><strong>{p.name}{mine && ' (you)'}</strong>{!compact && <span>{!p.online ? 'Reconnecting…' : p.id === host ? 'Host' : p.driving ? 'Driving' : p.ready ? 'Ready' : 'Not ready'}, {CARS[p.car].name}{!mine && link === 'failed' ? ', voice blocked by network' : ''}</span>}</div>
+      <div><strong>{p.name}{mine && ' (you)'}</strong>{!compact && <span>{!p.online ? 'Reconnecting…' : p.id === host ? 'Host' : p.driving ? (p.role === 'drone' ? 'Flying' : 'Driving') : p.ready ? 'Ready' : 'Not ready'}, {p.role === 'drone' ? 'FPV drone' : CARS[p.car].name}{!mine && link === 'failed' ? ', voice blocked by network' : ''}</span>}</div>
       {p.mic || talk ? mine ? <i className="mk"><Mic on /></i> : <button className="icon" aria-pressed={!!muted} aria-label={muted ? `Unmute ${p.name}` : `Mute ${p.name}`} onClick={() => voice.mute(p.id, !muted)}><Mic on={!muted} /></button> : <i className="mk off"><Mic /></i>}
       {!compact && me === host && !mine && <button className="link" onClick={() => tell('kick', p.id)}>Remove</button>}
     </li>
@@ -36,15 +36,16 @@ export default function Room() {
       {net !== 'online' && <p className="note" role="status">Connection lost. Reconnecting…</p>}
       <div className="body">
         <section className="people"><h2>Drivers {room.players.length}/{room.max}</h2><ul>{room.players.map((p) => <Person key={p.id} p={p} me={me} host={room.host} />)}</ul></section>
+        <div className="role"><Segments label="I want to" value={mine?.role} disabled={!!mine?.driving} onChange={(role) => tell('role', role)} options={[['car', 'Drive'], ['drone', 'Fly an FPV drone']]} />{mine?.role === 'drone' && <p>{race ? 'You film the race from the air. Drones have no finishing place.' : 'Chase the others from the air.'}</p>}</div>
         <Segments label="Mode" value={room.mode} disabled={!host || !lobby} onChange={(mode) => tell('configure', { mode })} options={[['race', 'Race'], ['cruise', 'Cruise']]} />
         <StagePicker value={room.map} disabled={!host || !lobby} onChange={(map) => tell('configure', { map })} />
         {race && <Segments label="Laps" value={room.laps} disabled={!host || !lobby} onChange={(laps) => tell('configure', { laps })} options={[1, 2, 3, 4, 5].map((n) => [n, n])} />}
         <Chat />
       </div>
       <footer>
-        {!lobby ? room.phase === 'cruise' ? <button className="sign" onClick={() => tell('drive')}>Join the cruise</button> : <p className="note">A race is under way. You’re in the next one.</p>
-          : host ? <button className="sign" disabled={race && waiting.length > 0} onClick={() => tell('start')}>{!race ? 'Start cruising' : waiting.length ? `Waiting for ${waiting.length} to ready up` : 'Start race'}</button>
-            : race ? <button className={mine?.ready ? 'plain' : 'sign'} onClick={() => tell('ready', !mine?.ready)}>{mine?.ready ? 'Ready. Tap to undo' : 'I’m ready'}</button> : <p className="note">Waiting for the host to set off.</p>}
+        {!lobby ? room.phase === 'cruise' ? <button data-full className="sign" onClick={() => tell('drive')}>Join the cruise</button> : <p className="note">A race is under way. You’re in the next one.</p>
+          : host ? <button data-full className="sign" disabled={race && waiting.length > 0} onClick={() => tell('start')}>{!race ? 'Start cruising' : waiting.length ? `Waiting for ${waiting.length} to ready up` : 'Start race'}</button>
+            : race ? <button data-full className={mine?.ready ? 'plain' : 'sign'} onClick={() => tell('ready', !mine?.ready)}>{mine?.ready ? 'Ready. Tap to undo' : 'I’m ready'}</button> : <p className="note">Waiting for the host to set off.</p>}
         <button className="link" onClick={leaveRoom}>Leave room</button>
       </footer>
     </main>

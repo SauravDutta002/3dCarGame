@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 
-export const MAP_IDS = ['dustbone', 'greenmoor', 'rainwood', 'pinefall', 'whitepass'];
+export const MAP_IDS = ['dustbone', 'greenmoor', 'rainwood', 'pinefall', 'whitepass', 'frostlake', 'northlight', 'stormgap'];
 export const CAR_IDS = ['kestrel', 'otter', 'badger', 'pip', 'heron', 'lynx', 'mule', 'locust'];
 export const MAX_PLAYERS = 8;
 const COUNTDOWN = 5500, FINISH_WINDOW = 60000, RESULTS_TIME = 15000, MIN_LAP = 45000;
@@ -35,13 +35,13 @@ export class Room {
     return {
       code: this.code, name: this.name, isPublic: this.isPublic, max: this.max, mode: this.mode, map: this.map, laps: this.laps,
       phase: this.phase, host: this.host, startAt: this.startAt, results: this.results,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, car: p.car, color: p.color, number: p.number, ready: p.ready, driving: p.driving, slot: p.slot, online: p.online, mic: p.mic, drift: p.drift, lap: p.lap, finished: p.finish > 0 })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, car: p.car, color: p.color, number: p.number, ready: p.ready, driving: p.driving, role: p.role, slot: p.slot, online: p.online, mic: p.mic, drift: p.drift, lap: p.lap, finished: p.finish > 0 })),
     };
   }
   sync() { this.emit('room', this.view()); this.m.listChanged(); }
 
   add(socket, profile) {
-    const p = { id: randomBytes(6).toString('hex'), token: randomBytes(16).toString('hex'), socket: socket.id, ...cleanProfile(profile), ready: false, driving: false, online: true, mic: false, slot: 0, drift: 0, lap: 0, lapAt: 0, finish: 0, best: 0, state: null };
+    const p = { id: randomBytes(6).toString('hex'), token: randomBytes(16).toString('hex'), socket: socket.id, ...cleanProfile(profile), ready: false, driving: false, role: 'car', online: true, mic: false, slot: 0, drift: 0, lap: 0, lapAt: 0, finish: 0, best: 0, state: null };
     const used = new Set([...this.players.values()].map((q) => q.slot)); while (used.has(p.slot)) p.slot++;
     this.players.set(p.id, p); this.host ??= p.id; this.clear('empty');
     return p;
@@ -78,8 +78,10 @@ export class Room {
       const waiting = live.filter((p) => !p.ready && p.id !== this.host);
       if (waiting.length) return `Waiting for ${waiting.map((p) => p.name).join(', ')} to ready up.`;
     }
+    if (this.mode === 'race' && !live.some((p) => p.role === 'car')) return 'Someone has to drive. Switch at least one player from drone to car.';
     this.results = [];
-    [...live].sort(() => Math.random() - 0.5).forEach((p, slot) => Object.assign(p, { slot, driving: true, lap: 0, finish: 0, best: 0, drift: 0, state: null }));
+    const mixed = [...live].sort(() => Math.random() - 0.5); // cars take the grid, drones hover behind it
+    [...mixed.filter((p) => p.role === 'car'), ...mixed.filter((p) => p.role !== 'car')].forEach((p, slot) => Object.assign(p, { slot, driving: true, lap: 0, finish: 0, best: 0, drift: 0, state: null }));
     if (this.mode === 'cruise') this.phase = 'cruise';
     else {
       this.phase = 'countdown'; this.startAt = Date.now() + COUNTDOWN;
@@ -91,9 +93,13 @@ export class Room {
     const p = this.players.get(id); if (this.phase !== 'cruise' || !p) return 'Nothing to join yet.';
     p.driving = true; p.drift = 0; this.sync();
   }
+  setRole(id, role) {
+    const p = this.players.get(id); if (p.driving && this.phase !== 'cruise') return 'You can switch between car and drone once this race is over.';
+    p.role = role === 'drone' ? 'drone' : 'car'; p.state = null; this.sync();
+  }
   lap(id, n) {
     const p = this.players.get(id), now = Date.now();
-    if (this.phase !== 'racing' || !p?.driving || p.finish || n !== p.lap + 1 || now - p.lapAt < this.m.minLap) return;
+    if (this.phase !== 'racing' || !p?.driving || p.role !== 'car' || p.finish || n !== p.lap + 1 || now - p.lapAt < this.m.minLap) return;
     const t = now - p.lapAt; p.lap = n; p.lapAt = now; p.best = p.best ? Math.min(p.best, t) : t;
     if (n >= this.laps) {
       p.finish = now - this.startAt; this.results.push({ id, name: p.name, car: p.car, color: p.color, number: p.number, time: p.finish, best: p.best });
@@ -105,14 +111,14 @@ export class Room {
   checkEnd() {
     if (this.phase === 'racing' || this.phase === 'countdown') { 
       // someone offline still holds their seat until remove(), so a shared hiccup cannot end the race
-      if (![...this.players.values()].some((p) => p.driving && !p.finish)) this.finish();
+      if (![...this.players.values()].some((p) => p.driving && p.role === 'car' && !p.finish)) this.finish();
     }
     else if (this.phase === 'cruise' && ![...this.players.values()].some((p) => p.driving)) this.toLobby();
   }
   finish() {
     if (this.phase !== 'racing' && this.phase !== 'countdown') return;
     this.clear('end', 'go'); this.phase = 'results';
-    for (const p of this.players.values()) if (p.driving && !p.finish) this.results.push({ id: p.id, name: p.name, car: p.car, color: p.color, number: p.number, time: 0, best: p.best });
+    for (const p of this.players.values()) if (p.driving && p.role === 'car' && !p.finish) this.results.push({ id: p.id, name: p.name, car: p.car, color: p.color, number: p.number, time: 0, best: p.best });
     this.timer('lobby', RESULTS_TIME, () => this.toLobby()); this.sync();
   }
   toLobby() {

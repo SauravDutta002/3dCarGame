@@ -3,7 +3,9 @@
 Rally racing and cruising with friends, in the browser, with live voice chat.
 
 - 8 cars, 12 paints, your own race number
-- 5 stages: desert, moorland, rainforest, pine ridge, snow
+- 8 stages: desert, moorland, rainforest, pine ridge, and four in snow (mountain pass, frozen lake, night with northern lights, blizzard)
+- FPV drone: any player can fly over the cars instead of driving, in races and cruises
+- Full screen and landscape on phones
 - Race (1 to 5 laps) or cruise (drift scores, join any time), up to 8 players per room
 - Boost earned by drifting, jumping and slipstreaming
 - Public rooms or invite links, ready-up, host controls, text chat
@@ -52,6 +54,10 @@ Push this folder to a GitHub repository, then:
 | Mic / push to talk | M / V | |
 | Chat | Enter | |
 | Menu | Esc | Start |
+
+Drone: WASD to fly and turn, Space to climb, Shift to descend, Q and E to strafe, R to jump to the next car, C to switch view. On a phone, the left stick climbs and turns and the right stick flies.
+
+iPhones do not let websites go full screen or lock rotation, so the game turns itself sideways there. For true full screen on an iPhone, use Share > Add to Home Screen.
 
 ## Code map
 

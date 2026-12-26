@@ -50,7 +50,8 @@ export function buildWorld(id, map) {
     let h = fbm(u, v, map.seed, 4) - 0.5;
     if (ridge) h = lerp(h, 0.42 - Math.abs(fbm(u * 0.8 + 9, v * 0.8, map.seed + 5, 3) - 0.5) * 3, ridge);
     const e = Math.max(Math.abs(px), Math.abs(pz));
-    return h * amp + smooth(430, 600, e) * (28 + 46 * noise2(px / 90, pz / 90, map.seed + 3));
+    h *= amp; if (map.lake !== undefined) h = Math.max(h, map.lake); // frozen water is dead flat
+    return h + smooth(430, 600, e) * (28 + 46 * noise2(px / 90, pz / 90, map.seed + 3));
   };
   for (let i = 0; i < n; i++) y[i] = wild(x[i], z[i]);
   blur(y, 22, 3);
@@ -124,14 +125,14 @@ function scatter(w) {
   const at = (px, pz) => { const g = Math.round((pz + HALF) / CELL) * GRID + Math.round((px + HALF) / CELL); return w.D[g]; };
   const solid = (px, pz, rad) => { const key = ((px + HALF) >> 4) * 1000 + ((pz + HALF) >> 4); (P.solid.get(key) || P.solid.set(key, []).get(key)).push([px, pz, rad]); };
   let tries = 0;
-  while (P.trees.length < DENSITY[w.id] && tries++ < 20000) {
+  while (P.trees.length < (w.map.density ?? DENSITY[w.id]) && tries++ < 20000) {
     // half hug the road so corridors feel dense, the rest fill the hills
     let px, pz;
     if (r() < 0.62) { const i = (r() * w.n) | 0, s = r() < 0.5 ? 1 : -1, d = s * (half + 4.2 + r() * r() * 40); px = w.x[i] + w.tz[i] * d; pz = w.z[i] - w.tx[i] * d; }
     else { px = (r() - 0.5) * 1080; pz = (r() - 0.5) * 1080; }
     if (Math.abs(px) > 570 || Math.abs(pz) > 570 || at(px, pz) < half + 3.6) continue;
     if (fbm(px / 60, pz / 60, w.map.seed + 40, 2) < 0.42 && r() < 0.8) continue;
-    const py = w.height(px, pz); if (py < w.water + 0.3) continue;
+    const py = w.height(px, pz); if (py < w.water + 0.3 || (w.map.lake !== undefined && py < w.map.lake + 0.5)) continue;
     const s = 0.75 + r() * 0.6; P.trees.push([px, py - 0.15, pz, s, r() * 6.283, (r() * 4) | 0]); solid(px, pz, 0.32 * s + 0.12);
   }
   for (let q = 0; q < 260; q++) {
@@ -144,7 +145,7 @@ function scatter(w) {
     if (at(px, pz) < half + 1.5) continue;
     P.signs.push([px, w.height(px, pz), pz, Math.atan2(-w.tx[i], -w.tz[i]), c.dir]);
   }
-  const spots = w.id === 'whitepass' ? [0, ...w.corners.filter((c) => c.grade <= 3).map((c) => c.start)] : [0];
+  const spots = w.id === 'whitepass' || w.map.crowd ? [0, ...w.corners.filter((c) => c.grade <= 3).map((c) => c.start)] : [0];
   for (const s of spots) for (let q = 0; q < (s ? 16 : 26); q++) {
     const i = Math.round((s + r() * 30) / w.ds) % w.n, side = s ? 1 : r() < 0.5 ? 1 : -1, d = side * (half + 4.6 + r() * 2.6);
     const px = w.x[i] + w.tz[i] * d, pz = w.z[i] - w.tx[i] * d; if (at(px, pz) < half + 3.8) continue;
