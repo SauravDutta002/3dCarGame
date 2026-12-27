@@ -28,7 +28,7 @@ export class Sound {
   /** Four slightly detuned motors that rise with the throttle. */
   fly(c, others, cam, look) { if (!this.ctx) return; const t = this.ctx.currentTime, v = Math.hypot(c.vx, c.vz), hz = 175 + c.thr * 190 + v * 1.6; this.eng.os.forEach(([o], i) => o.frequency.setTargetAtTime(hz * (1 + i * 0.027), t, 0.06)); this.eng.f.frequency.setTargetAtTime(1500 + c.thr * 1500, t, 0.05); this.eng.g.gain.setTargetAtTime(0.045 + c.thr * 0.03, t, 0.05); this.grav.g.gain.setTargetAtTime(0, t, 0.05); this.slide.g.gain.setTargetAtTime(0, t, 0.05); this.whoosh.g.gain.setTargetAtTime(0, t, 0.05); this.wind.g.gain.setTargetAtTime(clamp(v / 60, 0, 1) * 0.28, t, 0.1); this.weather(others, cam, look, t); }
   update(c, others, cam, look) {
-    if (!this.ctx) return; const t = this.ctx.currentTime, v = Math.abs(c.vf); this.whoosh.g.gain.setTargetAtTime(c.boosting ? 0.3 : 0, t, 0.05); this.set(this.eng, c.vf, c.thr, 0.1, c.spec.top);
+    if (!this.ctx) return; const t = this.ctx.currentTime, v = Math.abs(c.vf); const jet = !!c.spec.jets; this.whoosh.f.frequency.setTargetAtTime(jet ? 380 + v * 6 : 950, t, 0.1); this.whoosh.g.gain.setTargetAtTime(c.boosting ? (jet ? 0.85 : 0.3) : jet ? 0.08 + c.thr * 0.1 : 0, t, jet ? 0.12 : 0.05); this.set(this.eng, c.vf, c.thr, 0.1, c.spec.top);
     this.grav.g.gain.setTargetAtTime(c.ground ? clamp(v / 45, 0, 1) * (c.off ? 0.5 : 0.28) : 0, t, 0.05); this.slide.g.gain.setTargetAtTime(c.ground ? clamp(Math.abs(c.slip) * 1.5 - 0.12 + c.hand * 0.2, 0, 1) * clamp(v / 18, 0, 1) * 0.3 : 0, t, 0.06);
     this.wind.g.gain.setTargetAtTime(clamp(v / 60, 0, 1) ** 2 * 0.14 + (look.storm ? 0.16 : 0), t, 0.1); this.weather(others, cam, look, t);
   }

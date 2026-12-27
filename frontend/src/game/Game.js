@@ -9,7 +9,7 @@ import { clamp, lerp, wrapAngle } from '../sim/rng.js';
 import { LOOKS, QUALITY } from './looks.js';
 import { buildScenery } from './scenery.js';
 import { createDrone, stepDrone } from '../sim/drone.js';
-import { CarView, DroneView, loadCar, setNight, setEnv } from './carModel.js';
+import { CarView, DroneView, loadCar, setNight, setEnv, setMood, setNeon, eye } from './carModel.js';
 import { Dust, Skids, Scraps, PaintPass } from './effects.js';
 import { Sound } from './sound.js';
 import { Input } from './input.js';
@@ -34,7 +34,7 @@ export class Game {
   get q() { return QUALITY[this.settings.quality] || QUALITY.medium; }
 
   applySettings(s, first) {
-    const changed = first || s.quality !== this.settings.quality; if (s.camera !== this.settings.camera) this.camPos = null; this.settings = s; this.sound.volume(s.sfx);
+    const changed = first || s.quality !== this.settings.quality; if (s.camera !== this.settings.camera) this.camPos = null; this.settings = s; setNeon(s.neon !== false); this.sound.volume(s.sfx);
     if (changed) { this.auto = 1; this.pass?.dispose(); this.pass = new PaintPass(this.r, this.q.msaa); if (this.scenery) this.setMap(this.world.id, true); }
     this.resize();
   }
@@ -48,16 +48,29 @@ export class Game {
   setMap(id, force) {
     if (this.world?.id === id && !force) return; const L = LOOKS[id]; this.scenery?.root.removeFromParent(); this.scenery?.dispose();
     if (this.world?.id !== id) this.world = buildWorld(id, MAPS[id]);
-    this.scenery = buildScenery(this.world, this.q); this.scene.add(this.scenery.root); this.reflect(); setNight(!!L.night); this.scene.fog = this.scenery.fog; this.dust.mat.uniforms.c.value.set(L.dust); this.skids.mat.uniforms.c.value.set(L.rut).multiplyScalar(0.45); this.skids.clear();
+    this.scenery = buildScenery(this.world, this.q); this.scene.add(this.scenery.root); this.reflect(); setNight(!!L.night); setMood(L.night ? 1 : L.storm ? 0.7 : L.rain ? 0.6 : 0.25); this.scene.fog = this.scenery.fog; this.dust.mat.uniforms.c.value.set(L.dust); this.skids.mat.uniforms.c.value.set(L.rut).multiplyScalar(0.45); this.skids.clear();
   }
 
   /** Bakes the sky into a small reflection map for paint and glass. */
   reflect() {
     this.pmrem ||= new THREE.PMREMGenerator(this.r); const s = new THREE.Scene(), d = new THREE.Mesh(this.scenery.dome.geometry, this.scenery.dome.material); d.frustumCulled = false; s.add(d);
     this.env?.dispose(); this.env = this.pmrem.fromScene(s, 0.02, 0.1, 2000); setEnv(this.env.texture); if (this.show) this.show.paint.envMap = this.env.texture;
-    if (!this.lamp) { this.lamp = new THREE.SpotLight('#ffe9b8', 0, 110, 0.6, 0.9, 1.1); this.scene.add(this.lamp, this.lamp.target); }
+    if (!this.lamp) { this.lamp = new THREE.SpotLight('#ffe9b8', 0, 110, 0.6, 0.9, 1.1); this.scene.add(this.lamp, this.lamp.target); this.glow = new THREE.PointLight('#ff8a2a', 0, 13, 1.7); this.scene.add(this.glow); }
   }
-  aimLamp(p, up = 0.75, ahead = 17, power = 150) { const on = LOOKS[this.world.id].night, s = Math.sin(p.yaw), c = Math.cos(p.yaw); this.lamp.intensity = on ? power : 0; this.lamp.position.set(p.x + s * 1.6, p.y + up, p.z + c * 1.6); this.lamp.target.position.set(p.x + s * ahead, p.y - 0.4 + Math.sin(p.pitch || 0) * ahead, p.z + c * ahead); }
+  aimLamp(p, up = 1.35, ahead = 17, power = 105) { const on = LOOKS[this.world.id].night, s = Math.sin(p.yaw), c = Math.cos(p.yaw); this.lamp.intensity = on ? power : 0; this.lamp.position.set(p.x + s * 1.6, p.y + up, p.z + c * 1.6); this.lamp.target.position.set(p.x + s * ahead, p.y - 0.4 + Math.sin(p.pitch || 0) * ahead, p.z + c * ahead); }
+
+  /** One moving light for the player's car: exhaust fire when boosting, neon at night. */
+  aimGlow(p) {
+    const s = Math.sin(p.yaw), c = Math.cos(p.yaw), S = this.car.spec, g = this.glow, night = LOOKS[this.world.id].night; if (this.fly || !S) { g.intensity = 0; return; }
+    if (p.boosting) { const b = S.wb / 2 + (S.jets ? 2.2 : 1.6); g.color.set(S.jets ? '#ff9a4a' : '#ff8a2a'); g.position.set(p.x - s * b, p.y + (S.jets ? 1.7 : 0.8), p.z - c * b); g.intensity = this.isIn ? 0 : (night ? 11 : 30) * (S.jets ? 1.5 : 1) * (0.8 + 0.2 * Math.sin(this.t * 53)); }
+    else { g.color.copy(this.view.neonMat?.color || g.color); g.position.set(p.x, p.y + 0.5, p.z); g.intensity = night && this.settings.neon !== false ? (this.isIn ? 0.7 : 5) : 0; }
+  }
+  /** Draws what is behind you into the cockpit mirror, a few times a second less than the main view to stay cheap. */
+  reflectRear(m) {
+    const cab = this.view.cabin; if (!cab || this.settings.quality === 'low' || this.auto < 0.7) { cab?.useMirror(null); return; } if (!this.mrt) { this.mrt = new THREE.WebGLRenderTarget(384, 104, { type: THREE.HalfFloatType }); this.mcam = new THREE.PerspectiveCamera(17, 384 / 104, 0.4, 420); this.mcam.rotation.order = 'YXZ'; const t = this.mrt.texture; t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1; }
+    cab.useMirror(this.mrt.texture); if ((this.mtick = (this.mtick || 0) + 1) % 3) return; const s = Math.sin(m.yaw), c = Math.cos(m.yaw), b = this.car.spec.wb / 2 + 0.7, cam = this.mcam, r = this.r, was = r.shadowMap.autoUpdate, seen = [this.view.root, this.dust.obj, this.scraps.obj];
+    cam.position.set(m.x - s * b, m.y + this.view.fit.base + 0.45, m.z - c * b); cam.rotation.set(-0.045 - m.pitch * 0.6, m.yaw, 0); const on = seen.map((o) => o.visible); seen.forEach((o) => { o.visible = false; }); r.shadowMap.autoUpdate = false; r.setRenderTarget(this.mrt); r.render(this.scene, cam); r.setRenderTarget(null); r.shadowMap.autoUpdate = was; seen.forEach((o, i) => { o.visible = on[i]; });
+  }
 
   // ---- garage
   showCar(p) {
@@ -221,8 +234,9 @@ export class Game {
     const w = this.world, v = this.show; if (!v) return; const p = this.showPose ||= poseAt(w, 34, 0); this.showAngle += dt * 0.12; this.showDrop = Math.max(0, (this.showDrop || 0) - dt * 1.6);
     const land = this.showDrop === 0 && this.wasDrop ? 5 : 0; if (land) for (let i = 0; i < 14; i++) this.puff({ ...p, vx: 0, vz: 0, spec: v.spec }, 0.7, i % 2 ? 1 : -1);
     this.showSpin = (this.showSpin || 0) * Math.exp(-dt * 4); this.turnV *= Math.exp(-dt * 4); this.turn += this.turnV * dt * 12; this.wasDrop = this.showDrop > 0; v.update({ ...p, y: p.y + this.showDrop, pitch: 0, roll: 0, vf: 0, steer: 0.35, brk: 0, land, yawRate: 0 }, dt, w); this.aimLamp({ ...p, pitch: 0 });
-    const wide = this.camera.aspect > 1.15, a = p.yaw + 0.7 + Math.sin(this.showAngle) * 0.35 + this.turn + this.showSpin, d = wide ? 8.2 : 14, cam = this.camera, rx = Math.cos(a), rz = -Math.sin(a), sh = wide ? 1.55 : 0;
-    cam.position.set(p.x + Math.sin(a) * d, p.y + 2.1, p.z + Math.cos(a) * d); this.look.set(p.x - rx * sh, p.y + (wide ? 0.2 : -1.7), p.z - rz * sh); cam.lookAt(this.look); cam.fov = 42; cam.updateProjectionMatrix(); this.focus.set(p.x, p.y, p.z);
+    this.glow.intensity = 0; eye.copy(this.camera.position);
+    const wide = this.camera.aspect > 1.15, a = p.yaw + 0.7 + Math.sin(this.showAngle) * 0.35 + this.turn + this.showSpin, big = Math.max(0, v.spec.r - 0.42), d = (wide ? 8.2 : 14) + big * 6, cam = this.camera, rx = Math.cos(a), rz = -Math.sin(a), sh = wide ? 1.55 : 0;
+    cam.position.set(p.x + Math.sin(a) * d, p.y + 2.1, p.z + Math.cos(a) * d); this.look.set(p.x - rx * sh, p.y + (wide ? 0.2 : -1.7) + big * 1.2, p.z - rz * sh); cam.lookAt(this.look); cam.fov = 42; cam.updateProjectionMatrix(); this.focus.set(p.x, p.y, p.z);
   }
   drive(dt) {
     const c = this.car, o = this.o, w = this.world, now = this.now(); if (this.fly) this.dinp = this.input.readDrone(); else { this.inp = this.input.read(); const on = this.inp.throttle > 0.3; if (on && !this.held) this.gas = now; this.held = on; }
@@ -237,8 +251,8 @@ export class Game {
     for (const b of this.bots) b.view.update(mix(b.prev, b.c), vdt, w); for (const e of this.ents.values()) if (e.view.root.visible) e.view.update(e, vdt, w);
     if (!this.fly) this.wear(this.view, c, c.dmg, dt); for (const b of this.bots) this.wear(b.view, b.c, b.c.dmg, dt); for (const e of this.ents.values()) if (e.dmg) this.wear(e.view, e, e.dmg, dt);
     if (!this.paused) { if (!this.fly) this.trails('me', c, dt); for (const b of this.bots) this.trails(b.id, b.c, dt); for (const e of this.ents.values()) if (e.view.root.visible && !e.drone) this.trails(e.id, e, dt); }
-    const still = this.paused || (this.finished && o.mode === 'race'), inside = !this.fly && !still && this.settings.camera === 2 && !(o.mode === 'race' && o.startAt - now > 700); if (!this.fly) this.view.inside(inside, m, vdt); const near = inside ? 0.07 : 0.3; if (this.camera.near !== near) { this.camera.near = near; this.camera.updateProjectionMatrix(); } this.isIn = inside;
-    if (still) { this.orbit(m, dt); this.view.root.visible = true; } else { this.orb = undefined; if (this.fly) this.pilot(m, c, dt); else this.chase(m, c, dt); } if (inside) { for (const b of this.bots) b.view.root.visible = true; } else this.clearView(m); this.aimLamp(m, this.fly ? 0 : 0.75, this.fly ? 30 : 17);
+    const still = this.paused || (this.finished && o.mode === 'race'), inside = !this.fly && !still && this.settings.camera === 2 && !(o.mode === 'race' && o.startAt - now > 700); if (!this.fly) this.view.inside(inside, m, vdt, w); const near = inside ? 0.07 : 0.3; if (this.camera.near !== near) { this.camera.near = near; this.camera.updateProjectionMatrix(); } this.isIn = inside;
+    eye.copy(this.camera.position); if (still) { this.orbit(m, dt); this.view.root.visible = true; } else { this.orb = undefined; if (this.fly) this.pilot(m, c, dt); else this.chase(m, c, dt); } if (inside) { for (const b of this.bots) b.view.root.visible = true; } else this.clearView(m); this.aimLamp(m, this.fly ? 0 : 1.35, this.fly ? 30 : 17); this.aimGlow(m); if (inside) this.reflectRear(m);
     if (this.fly) this.focus.set(m.x + Math.sin(m.yaw) * 18, w.height(m.x, m.z), m.z + Math.cos(m.yaw) * 18); else this.focus.set(m.x, m.y, m.z);
     if (!this.paused) this.sound[this.fly ? 'fly' : 'update'](c, new Map([...this.bots.map((b) => [b.id, b.c]), ...this.ents]), this.camera.position, this.scenery.look);
     if (o.kind === 'net' && now - this.sent > 48) { this.sent = now; const r = (v, k = 100) => Math.round(v * k) / k; this.hooks.send([Math.round(now), r(c.x), r(c.y), r(c.z), r(c.yaw, 1e3), r(c.pitch, 1e3), r(c.roll, 1e3), r(c.vx), r(c.vz), r(c.steer), (c.thr > 0.1 ? 1 : 0) | (c.brk > 0.1 ? 2 : 0) | (c.hand ? 4 : 0) | (c.ground ? 0 : 8) | (c.boosting ? 16 : 0) | (c.dmg ? c.dmg.reduce((n, d, i) => n | (Math.round(d * 7) << (i * 3 + 5)), 0) : 0), r(c.prog, 10), this.lapN, r(c.slip)]); }
@@ -257,9 +271,9 @@ export class Game {
     cam.fov += ((this.dcam ? 62 : 84) + clamp(sp / 65, 0, 1) * 14 - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix();
   }
   chase(m, c, dt) {
-    const cam = this.camera, mode = this.settings.camera, sp = Math.hypot(c.vx, c.vz), dir = sp > 5 && c.vf > 0 ? Math.atan2(c.vx, c.vz) : m.yaw, w = this.world, tall = cam.aspect < 0.9;
+    const cam = this.camera, mode = this.settings.camera, sp = Math.hypot(c.vx, c.vz), dir = sp > 5 && c.vf > 0 ? Math.atan2(c.vx, c.vz) : m.yaw, w = this.world, tall = cam.aspect < 0.9, big = Math.max(0, c.spec.r - 0.42);
     this.camYaw += wrapAngle(m.yaw + wrapAngle(dir - m.yaw) * 0.55 - this.camYaw) * Math.min(1, dt * 5.5); this.shake = Math.max(0, this.shake - dt * 2.6);
-    const [d, h, a, fov] = mode === 3 ? [0, 0, 0, 72] : mode === 2 ? [6.9, 2.9, 3.4, tall ? 74 : 60] : mode === 1 ? [10.5, 7.4, 3, 50] : [tall ? 8.6 : 6.9, tall ? 4 : 2.9, 3.4, 56], s = Math.sin(this.camYaw), q = Math.cos(this.camYaw);
+    const [d, h, a, fov] = mode === 3 ? [0, 0, 0, 72] : mode === 2 ? [6.9, 2.9, 3.4, tall ? 74 : 60] : mode === 1 ? [10.5, 7.4, 3, 50] : [(tall ? 8.6 : 6.9) + big * 4.5, (tall ? 4 : 2.9) + big * 3, 3.4, 56], s = Math.sin(this.camYaw), q = Math.cos(this.camYaw);
     // glance into the corner, and let rough ground reach the camera
     this.peek = lerp(this.peek || 0, clamp(c.yawRate * 0.16 + c.steer * 0.05, -0.24, 0.24), Math.min(1, dt * 5)); const ls = Math.sin(this.camYaw + this.peek), lq = Math.cos(this.camYaw + this.peek);
     if (c.off && c.ground && !this.paused) this.shake = Math.max(this.shake, clamp(sp / 45, 0, 1) * 0.16);
@@ -316,5 +330,5 @@ export class Game {
       drift: race ? null : { cur: Math.round(this.drift.cur), best: this.drift.best, last: this.t - (this.drift.lastAt ?? -9) < 2 ? this.drift.last : 0 }, dots: [{ x: c.x, z: c.z, me: true }, ...this.bots.map((b) => ({ x: b.c.x, z: b.c.z })), ...[...this.ents.values()].filter((e) => e.buf.length).map((e) => ({ x: e.x, z: e.z }))] };
   }
   talking(map) { for (const e of this.ents.values()) e.view.setTalking(!!map[e.id]); this.sound.duck(this.settings.duck !== false && Object.keys(map).some((id) => id !== this.o?.me)); }
-  dispose() { this.stop(); this.r.setAnimationLoop(null); this.ro.disconnect(); this.input.dispose(); this.show?.dispose(); this.scenery?.root.removeFromParent(); this.scenery?.dispose(); this.dust.dispose(); this.smoke.dispose(); this.scraps.dispose(); this.skids.dispose(); this.pass.dispose(); this.env?.dispose(); this.pmrem?.dispose(); this.r.dispose(); this.sound.ctx?.close(); }
+  dispose() { this.stop(); this.r.setAnimationLoop(null); this.ro.disconnect(); this.input.dispose(); this.show?.dispose(); this.scenery?.root.removeFromParent(); this.scenery?.dispose(); this.dust.dispose(); this.smoke.dispose(); this.scraps.dispose(); this.skids.dispose(); this.pass.dispose(); this.mrt?.dispose(); this.env?.dispose(); this.pmrem?.dispose(); this.r.dispose(); this.sound.ctx?.close(); }
 }

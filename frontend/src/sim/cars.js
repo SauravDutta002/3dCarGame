@@ -14,6 +14,7 @@ export const CARS = {
   hornet: { name: 'Hornet S4', kind: 'Rally special', color: '#efe9dc', number: 5, top: 62.5, accel: 15.2, grip: 1.08, turn: 1.16, tail: 1.12, off: 1.05, mass: 0.9, wb: 2.38, r: 0.35, track: 0.85, note: 'Two wings, no patience, built for gravel' },
   comet: { name: 'Comet LM', kind: 'Prototype', color: '#1f8f9c', number: 24, top: 68.0, accel: 14.2, grip: 1.1, turn: 0.98, tail: 0.85, off: 0.7, mass: 0.85, wb: 2.86, r: 0.345, track: 0.82, note: 'The fastest here, if you keep it off the grass' },
   scrapjaw: { name: 'Scrapjaw', kind: 'Rat rod', color: '#8f4a2b', number: 66, top: 59.5, accel: 15.0, grip: 0.93, turn: 1.0, tail: 1.4, off: 1.2, mass: 1.5, wb: 2.7, r: 0.43, track: 0.9, note: 'Welded from wrecks, hits like one' },
+  thunderjet: { name: 'Thunderjet', kind: 'Jet monster', color: '#d8401f', number: 77, top: 58.5, accel: 15.0, grip: 0.98, turn: 1.0, tail: 1.05, off: 1.45, mass: 2.2, wb: 2.95, r: 0.74, track: 1.12, jets: [[0.5, 2.2, -2.62], [-0.5, 2.2, -2.62]], note: 'Two jet engines on a monster truck. Hold on' },
 };
 export const CAR_IDS = Object.keys(CARS);
 export const PAINTS = ['#b3202a', '#c4622d', '#d9a419', '#5c6350', '#2f7a5c', '#3f8f9c', '#2b4fa8', '#5d4a86', '#d98ba0', '#efe9dc', '#7c7f83', '#26282c'];

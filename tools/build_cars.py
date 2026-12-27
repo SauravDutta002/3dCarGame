@@ -5,7 +5,7 @@ import bpy, bmesh, math, os, random, sys
 from mathutils import Vector, Matrix
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'frontend', 'public', 'models')
+OUT = os.environ.get('CARS_OUT') or os.path.join(ROOT, 'frontend', 'public', 'models')
 PREV = os.path.join(ROOT, 'docs', 'cars')
 
 def lin(h):
@@ -19,7 +19,7 @@ MATS = {  # name: (hex, roughness, metallic, emission)
     'Signal': ('#f08a1c', .4, 0, .3), 'Cargo': ('#5b6147', .9, 0, 0), 'Cargo2': ('#8a6a43', .9, 0, 0),
     'Decal': ('#ffffff', .6, 0, 0), 'Plate': ('#f1efe6', .6, 0, 0), 'Ink': ('#100e10', 1, 0, 0),
 }
-M, parts = {}, []
+M, parts, ST = {}, [], []  # ST: stations of the body being built
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -91,7 +91,7 @@ def cut(ob, cutter):
 # ---------------------------------------------------------------- body
 def body(st, band, axles, r, ww, track, bed=None, mats=('Paint','Paint2','Trim')):
     """st: stations rear->front (u, half width, z bottom, z shoulder, z top, top width factor); band: livery stripe heights 0..1"""
-    vs, fs, fm = [], [], []
+    vs, fs, fm = [], [], []; ST[:] = st
     for u, hw, zb, zs, zt, tf in st:
         h = zs-zb-.09
         half = [(hw*.86, zb), (hw, zb+.09), (hw, zb+.09+h*band[0]), (hw, zb+.09+h*band[1]), (hw, zs), (hw*tf, zt)]
@@ -306,6 +306,36 @@ def wing(u, z, w, chord=.24, posts=.5, zb=None, mat='Paint', tilt=-.12):
     box('Wing', (0,u,z), (w,chord,.035), mat, .008, tilt=tilt)
     sym(box, 'WingEnd', (w/2,u,z-.02), (.025,chord+.06,.14), mat, .004)
     if zb is not None: sym(box, 'WingPost', (posts,u+.03,(z+zb)/2), (.035,.12,z-zb), 'Trim', .004)
+def top(u):
+    for a, b in zip(ST, ST[1:]):
+        if a[0] <= u <= b[0]: return a[4]+(b[4]-a[4])*(u-a[0])/(b[0]-a[0])
+    return ST[-1][4]
+def hood(u0, u1, w, bulge=True, vents=True, stripe='Paint2'):
+    """Bonnet dressing: power bulge, twin stripes, louvred vents and lock pins, laid on the body's own slope. w: half width of the flat top."""
+    lean = lambda u: math.atan2(top(u+.05)-top(u-.05), .1)
+    if stripe:
+        cuts = [u0]+[p[0] for p in ST if u0 < p[0] < u1]+[u1]
+        for sx in (1, -1):
+            for a, b in zip(cuts, cuts[1:]): x0, x1 = sorted((sx*w*.33, sx*w*.46)); pane('Stripe', ((x0,a,top(a)),(x1,a,top(a)),(x1,b,top(b)),(x0,b,top(b))), 0,1,0,1, stripe, .009)
+    if bulge:
+        u = u0+(u1-u0)*.46; L = (u1-u0)*.72; box('Bulge', (0,u,top(u)+.018), (w*.56,L,.075), 'Paint', .02, tilt=lean(u), taper=.84)
+        box('BulgeMouth', (0,u0+.06,top(u0+.06)+.034), (w*.4,.05,.03), 'Trim', .004, tilt=lean(u))
+    if vents:
+        u = u0+(u1-u0)*.4; t = lean(u); sym(box, 'Vent', (w*.68,u,top(u)+.004), (w*.3,.3,.02), 'Trim', .004, tilt=t)
+        for i in (-1,0,1): sym(box, 'Louvre', (w*.68,u+i*.085,top(u+i*.085)+.02), (w*.28,.035,.012), 'Paint', 0, False, tilt=t-.35)
+    for a in (u0+.1, u1-.08): sym(disc, 'Pin', (w*.86,a,top(a)+.008), .024, .02, 'Chrome', n=8, axis='z'); sym(box, 'PinClip', (w*.86,a,top(a)+.022), (.055,.012,.008), 'Signal', 0, False)
+def lathe(name, x, z, prof, mat, n=18, ink=True):
+    vs = [(x+math.cos(6.2832*i/n)*q, u, z+math.sin(6.2832*i/n)*q) for u, q in prof for i in range(n)]
+    return mesh(name, vs, [(k*n+i, k*n+(i+1)%n, k*n+n+(i+1)%n, k*n+n+i) for k in range(len(prof)-1) for i in range(n)], mat, ink=ink)
+def turbine(x, z, u0, u1, r):
+    """Jet engine lying along the car: inlet with fan and spinner at u0, nozzle at u1."""
+    L = u0-u1; lathe('Cowl', x, z, [(u0-.22,r*.7),(u0-.03,r*.8),(u0,r*.88),(u0-.05,r*.98),(u0-.3,r*1.06),(u0-L*.55,r*1.06),(u0-L*.72,r*.95)], 'Paint')
+    disc('Fan', (x,u0-.2,z), r*.74, .02, 'Trim', n=18, ink=False)
+    for i in range(12): g = 6.2832*i/12; tube('Blade', (x+math.cos(g)*r*.14,u0-.17,z+math.sin(g)*r*.14), (x+math.cos(g+.3)*r*.7,u0-.15,z+math.sin(g+.3)*r*.7), .02, 'Chrome', 4)
+    lathe('Spinner', x, z, [(u0-.19,r*.24),(u0-.08,r*.17),(u0+.02,.004)], 'Signal', 12)
+    lathe('Hot', x, z, [(u0-L*.7,r*.96),(u0-L*.86,r*.9),(u1+.14,r*.8)], 'Chrome'); lathe('Nozzle', x, z, [(u1+.16,r*.86),(u1,r*.7),(u1,r*.6),(u1+.2,r*.62)], 'Trim'); disc('Burner', (x,u1+.17,z), r*.62, .02, 'Signal', n=18, ink=False)
+    for t in (.3,.52,.8): u = u0-L*t; q = r*(1.09 if t < .6 else .97); lathe('Band', x, z, [(u-.025,q-.02),(u-.025,q),(u+.025,q),(u+.025,q-.02)], 'Trim', ink=False)
+    tube('Fuel', (x,u0-L*.3,z-r*1.1), (x*.8,u0-L*.82,z-r*1.02), .025, 'Signal', 7)
 def exhaust(x, u, z, r=.045): disc('Exhaust', (x,u,z), r, .16, 'Chrome', n=10)
 def aerial(x, u, z): tube('Aerial', (x,u,z), (x,u-.18,z+.5), .006, 'Trim', 4)
 def handles(x, u, z): sym(box, 'Handle', (x+.008,u,z), (.02,.14,.03), 'Trim', 0, False)
@@ -320,6 +350,7 @@ def kestrel():
     bumper(2.14,.79,.4,.17); bumper(-2.1,.81,.46,.17); mirrors(.78,.62,.98); wing(-1.98,1.14,1.5,zb=.93,posts=.55)
     pods(2.2,.67,(-.3,-.1,.1,.3),.08); flaps(ax[0],.78,r); exhaust(.5,-2.14,.3); aerial(.3,-.5,1.33); handles(.83,-.45,.78); door_decal(.83,.12,.52,.44)
     box('HoodVent',(0,1.35,.86),(.7,.32,.02),'Trim',.004,tilt=-.2)
+    hood(1.0,1.94,.74,bulge=False,vents=False)
     return dict(axles=ax,track=.78,wheel=(r,.25,5,'star'))
 
 def otter():
@@ -329,6 +360,7 @@ def otter():
     face_front(1.95,.79,.64,(.12,.1),round_=True); pods(2.03,.64,(-.22,.22),.095); face_rear(-1.92,.78,.74,(.3,.16)); bumper(1.97,.8,.4); bumper(-1.92,.8,.42)
     mirrors(.77,.55,1.0,'Trim'); box('RoofSpoiler',(0,-1.5,1.42),(1.2,.34,.04),'Trim',.01,tilt=.1); box('Scoop',(0,-.05,1.45),(.34,.3,.09),'Paint',.02,taper=.75)
     flaps(ax[0],.78,r,'Paint2'); exhaust(-.45,-1.95,.28); aerial(-.35,-.9,1.4); handles(.82,-.4,.8); door_decal(.82,.1,.56,.42)
+    hood(.94,1.78,.74)
     return dict(axles=ax,track=.78,wheel=(r,.25,12,'thin'))
 
 def badger():
@@ -348,6 +380,7 @@ def badger():
     box('CrateA',(-.3,-1.25,z+.16),(.62,.7,.3),'Cargo',.02); box('CrateB',(.36,-1.3,z+.13),(.5,.6,.24),'Cargo2',.02); jerry(.5,-.55,z+.02,'Cargo'); jerry(.3,-.55,z+.02,'Paint2')
     tube('Roll',(-.55,-.45,z+.13),(.05,-.45,z+.13),.12,'Cargo2',10,True); pods(.36,z+.08,(-.45,-.15,.15,.45),.085)
     aerial(-.6,.6,1.2); handles(.87,-.3,.98); door_decal(.87,.2,.74,.46); tube('Snorkel',(-.82,.95,1.1),(-.78,.42,1.85),.035,'Trim',7,True)
+    hood(.98,1.92,.8)
     return dict(axles=ax,track=.86,wheel=(r,.29,6,'wide'))
 
 def pip():
@@ -358,6 +391,7 @@ def pip():
     mirrors(.69,.5,.92,'Chrome'); pods(1.66,.52,(-.2,.2),.09); flaps(ax[0],.67,r,'Paint2'); exhaust(0,-1.56,.24)
     for x in (-.17,.17): pane('Stripe',((x-.07,.72,.845),(x+.07,.72,.845),(x+.07,1.4,.775),(x-.07,1.4,.775)),0,1,0,1,'Paint2',.012)
     aerial(.3,.0,1.32); handles(.72,-.35,.72); door_decal(.72,.05,.48,.4)
+    hood(.78,1.42,.62,bulge=False,stripe=None)
     return dict(axles=ax,track=.68,wheel=(r,.23,8,'thin'))
 
 def heron():
@@ -369,6 +403,7 @@ def heron():
     for u in (-1.35,-.35): box('CrossBar',(0,u,1.51),(1.3,.06,.03),'Trim',.004)
     box('Skibox',(.22,-.85,1.62),(.5,1.55,.2),'Trim',.05,taper=.9); tube('Board',(-.3,-1.65,1.56),(-.3,-.1,1.56),.07,'Paint2',8,True)
     pods(2.28,.66,(-.24,.24),.1); flaps(ax[0],.78,r); exhaust(.5,-2.32,.29); handles(.84,-.2,.8); handles(.84,-1.05,.82); door_decal(.84,.3,.6,.4)
+    hood(1.04,2.04,.76)
     return dict(axles=ax,track=.79,wheel=(r,.25,5,'wide'))
 
 def lynx():
@@ -380,6 +415,7 @@ def lynx():
     wing(-2.12,1.42,1.62,.3,.5,.96); box('Wing2',(0,-2.0,1.27),(1.0,.16,.025),'Trim',.004,tilt=-.12); mirrors(.8,.72,1.03)
     box('RoofScoop',(0,.0,1.47),(.36,.36,.08),'Trim',.02,taper=.75); box('HoodScoop',(0,1.3,.92),(.5,.42,.08),'Paint',.03,taper=.8,tilt=-.12)
     flaps(ax[0],.85,r); flaps(ax[1],.85,r); exhaust(-.5,-2.24,.3,.06); aerial(.3,-.7,1.43); handles(.85,-.35,.82); door_decal(.85,.2,.62,.42)
+    hood(1.1,1.98,.76,bulge=False)
     return dict(axles=ax,track=.83,wheel=(r,.27,10,'thin'))
 
 def mule():
@@ -392,6 +428,7 @@ def mule():
     for a,b in (((-.72,-.95,1.05),(-.62,-.9,z)),((.72,-.95,1.05),(.62,-.9,z)),((-.62,-.9,z),(.62,-.9,z)),((-.6,-.9,z-.05),(-.72,-1.9,1.05)),((.6,-.9,z-.05),(.72,-1.9,1.05))): tube('Hoop',a,b,.035,'Trim',8,True)
     pods(-.86,z+.1,(-.42,-.14,.14,.42),.09); disc('BedTyre',(-.1,-1.55,.98),.37,.24,'Rubber',n=20,axis='z'); disc('BedRim',(-.1,-1.55,1.105),.2,.02,'Rim',n=14,axis='z')
     box('Tool',(0,-1.02,.92),(1.36,.32,.34),'Chrome',.02); jerry(.55,-2.1,.7,'Paint2'); jerry(-.55,-2.1,.7,'Cargo'); aerial(.6,.75,1.08); handles(.87,-.2,.92); door_decal(.87,.25,.68,.44)
+    hood(1.04,2.04,.8)
     return dict(axles=ax,track=.86,wheel=(r,.29,6,'star'))
 
 def locust():
@@ -460,6 +497,7 @@ def condor():
     for s in (1,-1):
         tube('SidePipe',(s*.94,.95,.3),(s*.94,-.88,.3),.06,'Chrome',10,True)
         for i in range(3): tube('Header',(s*.8,.94-i*.2,.42),(s*.94,.8-i*.2,.31),.035,'Chrome',7)
+    hood(.86,2.2,.8,bulge=False,vents=False,stripe=None)
     return dict(axles=ax,track=.82,wheel=(r,.32,5,'star','Chrome'))
 
 def goliath():
@@ -496,6 +534,7 @@ def hornet():
     box('RoofScoop',(0,-.25,1.5),(.44,.5,.1),'Trim',.02,taper=.8); box('HoodVent',(0,1.32,.92),(.8,.28,.02),'Trim',.004,tilt=-.15)
     sym(box,'Canard',(.96,1.9,.52),(.14,.2,.02),'Trim',0,tilt=.25); mirrors(.79,.66,1.03); flaps(ax[0],.87,r,'Signal'); flaps(ax[1],.87,r,'Signal')
     [exhaust(x,-1.98,.33,.055) for x in (-.5,-.38)]; aerial(.3,-.75,1.45); handles(.86,-.4,.8); door_decal(.86,.12,.62,.44)
+    hood(1.0,1.8,.78,bulge=False,vents=False,stripe='Signal')
     return dict(axles=ax,track=.85,wheel=(r,.29,8,'thin','Signal'))
 
 def comet():
@@ -536,7 +575,31 @@ def scrapjaw():
     tube('Whip',(.5,-1.6,1.1),(.56,-1.75,2.3),.01,'Trim',4); box('Flag',(.56,-1.94,2.18),(.012,.36,.22),'Paint',0,False); door_decal(.69,.06,.8,.4,.3)
     return dict(axles=ax,track=.9,wheel=(r,.34,6,'wide','Chrome'))
 
-GARAGE = dict(kestrel=(kestrel,'#b3202a'), otter=(otter,'#5c6350'), badger=(badger,'#3f62a3'), pip=(pip,'#2f7a5c'), heron=(heron,'#c9a25a'), lynx=(lynx,'#2b4fa8'), mule=(mule,'#c4622d'), locust=(locust,'#d9a419'),
+def thunderjet():
+    ax=(-1.45,1.5); r=.74
+    body([(-2.45,.86,1.3,1.68,1.76,.96),(-2.3,.92,1.2,1.7,1.78,.95),(-1.45,.94,1.18,1.7,1.78,.94),(-.6,.9,1.14,1.7,1.78,.95),(.85,.9,1.14,1.69,1.77,.94),(1.5,.94,1.18,1.64,1.71,.92),(2.15,.9,1.2,1.5,1.56,.9),(2.36,.82,1.26,1.44,1.48,.92)],(.58,.78),ax,r,.58,1.12,bed=(-2.3,-.62,.76,1.42,1.8),mats=('Paint','Trim','Trim'))
+    flares(ax,r,.92,.12,'Trim',.06); cabin(-.55,-.36,.42,1.02,1.77,2.3,.81,.66,[(.12,.86)],roof='Trim')
+    for s in (1,-1):
+        turbine(s*.5,2.2,-.5,-2.62,.36)
+        for u in (-1.0,-1.9): tube('Mount',(s*.5,u,1.86),(s*.62,u,1.5),.05,'Chrome',8,True); tube('MountB',(s*.36,u,1.88),(s*.2,u,1.5),.05,'Chrome',8,True)
+        tube('Rail',(s*.38,-2.25,1.06),(s*.38,2.2,1.06),.06,'Signal',8,True)
+        for u in ax:
+            for d in (-.26,.26): tube('Shock',(s*.68,u+d*.6,.78),(s*.46,u+d,1.3),.062,'Signal',8,True); tube('ShockT',(s*.65,u+d*.63,.83),(s*.58,u+d*.75,1.0),.085,'Chrome',8)
+            tube('Link',(s*.55,u,.66),(s*.32,u-math.copysign(1.05,u),1.0),.045,'Chrome',7)
+        tube('Tusk',(s*.74,2.3,1.2),(s*.62,2.78,1.5),.055,'Paint2',7,True); spike((s*.62,2.78,1.5),(-s*.1,.2,.26),.055,'Paint2')
+        for u in (.2,.0,-.2): box('Gill',(s*.905,u+.02,1.32),(.03,.05,.22),'Signal',.004,False,tilt=.35)
+        for i in range(3): tube('Stack',(s*(.88),.98+i*.2,1.34),(s*1.08,.9+i*.2,1.86+i*.04),.045,'Chrome',9,True)
+    side('Fin',[(-2.62,2.5),(-2.98,3.12),(-2.6,3.12),(-1.5,2.54)],.48,.53,'Paint',.008); box('Wing',(0,-2.78,3.1),(2.05,.42,.045),'Paint',.01,tilt=-.12); sym(box,'WingEnd',(1.03,-2.78,3.06),(.03,.52,.24),'Signal',.006)
+    for u in ax: tube('Axle',(-.92,u,r),(.92,u,r),.095,'Trim',10); disc('Diff',(0,u,r),.21,.32,'Chrome',n=12)
+    sym(box,'Lamp',(.58,2.37,1.4),(.36,.05,.075),'Headlight',.008,tilt=-.1); box('LampBar',(0,2.37,1.465),(.74,.04,.022),'Headlight',.002,False); box('Jaw',(0,2.38,1.25),(1.44,.05,.2),'Trim',.01)
+    for i in range(9): spike((-.6+i*.15,2.41,1.34),(0,.03,-.115),.062,'Paint2',4)
+    for i in range(8): spike((-.525+i*.15,2.41,1.155),(0,.03,.1),.058,'Paint2',4)
+    face_rear(-2.45,.88,1.52,(.14,.2),True); bumper(-2.46,.86,1.26,.14,.14,'Trim'); box('Skid',(0,2.28,1.08),(1.2,.4,.05),'Chrome',.01,tilt=.5)
+    side('Scoop',[(1.05,1.72),(1.08,1.9),(1.3,1.92),(1.95,1.62),(1.9,1.55)],.17,.42,'Paint',.02); sym(box,'ScoopEye',(.295,1.95,1.625),(.19,.05,.07),'Signal',.004)
+    pods(.08,2.43,(-.5,-.25,0,.25,.5),.1); tube('Bar',(-.66,.08,2.35),(.66,.08,2.35),.03,'Trim',8); mirrors(.83,.86,1.9,'Trim'); handles(.9,-.2,1.58); door_decal(.905,.42,1.4,.4); aerial(-.6,-.45,2.3); hood(1.1,2.1,.8,bulge=False,vents=False,stripe=None)
+    return dict(axles=ax,track=1.12,wheel=(r,.58,6,'star','Chrome'))
+
+GARAGE = dict(thunderjet=(thunderjet,'#d8401f'), kestrel=(kestrel,'#b3202a'), otter=(otter,'#5c6350'), badger=(badger,'#3f62a3'), pip=(pip,'#2f7a5c'), heron=(heron,'#c9a25a'), lynx=(lynx,'#2b4fa8'), mule=(mule,'#c4622d'), locust=(locust,'#d9a419'),
     vortex=(vortex,'#86b82c'), condor=(condor,'#26282c'), goliath=(goliath,'#5d3f94'), hornet=(hornet,'#efe9dc'), comet=(comet,'#1f8f9c'), scrapjaw=(scrapjaw,'#8f4a2b'))
 args = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
 os.makedirs(OUT, exist_ok=True); os.makedirs(PREV, exist_ok=True)

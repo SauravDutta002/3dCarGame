@@ -2,7 +2,7 @@
 
 Rally racing and cruising with friends, in the browser, with live voice chat.
 
-- 14 cars (from a tiny city car to a monster truck), 12 paints, your own race number
+- 15 cars (from a tiny city car to a jet-powered monster truck), 12 paints, your own race number
 - 8 stages: desert, moorland, rainforest, pine ridge, and four in snow (mountain pass, frozen lake, night with northern lights, blizzard)
 - FPV drone: any player can fly over the cars instead of driving, in races and cruises
 - Full screen and landscape on phones

@@ -42,14 +42,14 @@ export function stepCar(c, input, dt, w, others) {
   // keys are on or off, so ease the wheel in, but let it snap back to centre and through a countersteer
   const easing = input.steer * c.steer < 0 || Math.abs(input.steer) < Math.abs(c.steer) ? 14 : 10 - 3 * clamp(Math.abs(c.vf) / 45, 0, 1);
   c.steer += clamp(input.steer - c.steer, -dt * easing, dt * easing);
-  c.boosting = !!input.boost && c.boost > 0 && c.vf > 3; if (c.boosting) c.boost = Math.max(0, c.boost - dt * 0.36);
+  c.boosting = !!input.boost && c.boost > 0 && c.vf > 3; if (c.boosting) c.boost = Math.max(0, c.boost - dt * (S.jets ? 0.42 : 0.36));
   c.draft = slipstream(c, others);
   c.thr = input.throttle; c.brk = input.brake; c.hand = input.hand ? 1 : 0;
 
   c.off = Math.abs(c.lat) > w.map.half + 0.6 || c.dist > w.map.half + 3;
   const offAbility = c.off ? Math.min(1.25, S.off) : 1;
   const grip = gripOf(c, w);
-  const top = S.top * (c.off ? 1 - surf.offDrag / offAbility ** 1.5 : 1) * (c.wet ? 0.35 : 1) * (1 + 0.05 * c.draft + (c.boosting ? 0.16 : 0)) * (1 - 0.07 * c.dmg[0] - 0.03 * Math.max(c.dmg[1], c.dmg[2], c.dmg[3])); // a bent car is a little slower, never undriveable
+  const top = S.top * (c.off ? 1 - surf.offDrag / offAbility ** 1.5 : 1) * (c.wet ? 0.35 : 1) * (1 + 0.05 * c.draft + (c.boosting ? (S.jets ? 0.24 : 0.16) : 0)) * (1 - 0.07 * c.dmg[0] - 0.03 * Math.max(c.dmg[1], c.dmg[2], c.dmg[3])); // a bent car is a little slower, never undriveable
   let fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
   let vf = c.vx * fx + c.vz * fz, vl = c.vx * fz - c.vz * fx; // left = (fz, -fx)
 
@@ -57,7 +57,7 @@ export function stepCar(c, input, dt, w, others) {
     const e = 1.2, slopeF = (w.height(c.x + fx * e, c.z + fz * e) - w.height(c.x - fx * e, c.z - fz * e)) / (2 * e);
     const traction = Math.min(1, 0.35 + grip * 0.75);
     if (input.throttle > 0) { if (vf < top) vf += input.throttle * S.accel * traction * (1 - Math.max(0, vf / top) ** 2) * dt; }
-    if (c.boosting) vf += vf < top ? 8.5 * dt : 0; else if (c.draft && input.throttle && vf < top) vf += 1.6 * c.draft * dt;
+    if (c.boosting) vf += vf < top ? (S.jets ? 12 : 8.5) * dt : 0; else if (c.draft && input.throttle && vf < top) vf += 1.6 * c.draft * dt;
     if (vf > top) vf -= (vf - top) * 1.6 * dt; // bleeding speed off-road rather than hitting a wall
     if (input.brake > 0) { if (vf > 0.6) vf = Math.max(0, vf - input.brake * 22 * grip * dt); else if (!input.throttle) vf = Math.max(-9, vf - input.brake * 7 * dt); }
     if (input.hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5.5 * grip * dt);
@@ -79,7 +79,7 @@ export function stepCar(c, input, dt, w, others) {
     if (Math.abs(c.slip) > 0.2 && vf > 7) c.boost = Math.min(1, c.boost + Math.min(0.7, Math.abs(c.slip)) * vf * 0.018 * dt); // drifting fills the boost
     vl += dv; if (vf > 8) vf += Math.abs(dv) * 0.2 * Math.min(1, Math.abs(c.slip) * 2);
   } else {
-    c.yawRate *= 1 - dt * 0.6; c.slip = 0;
+    c.yawRate *= 1 - dt * 0.6; c.slip = 0; if (S.jets && c.boosting && vf < top) vf += 9 * dt; // jets push in mid-air too
   }
   c.yaw = wrapAngle(c.yaw + c.yawRate * dt);
   // velocity stays put in the world while the nose turns: that difference is the slide
