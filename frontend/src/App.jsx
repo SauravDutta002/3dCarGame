@@ -9,6 +9,7 @@ import Garage from './ui/Garage.jsx';
 import Room from './ui/Room.jsx';
 import Hud from './ui/Hud.jsx';
 import Settings from './ui/Settings.jsx';
+import { CAMERAS } from './ui/bits.jsx';
 
 export default function App() {
   const canvas = useRef(), [game, setGame] = useState(null), [fail, setFail] = useState(false);
@@ -22,7 +23,7 @@ export default function App() {
         onHud: (hud) => set({ hud }), send,
         onAction: (a, down) => {
           if (a === 'menu') { if (get().screen === 'drive') set({ paused: !get().paused }); } else if (a === 'mic') { if (get().room) toggleMic(); } else if (a === 'ptt') pushToTalk(down);
-          else if (a === 'chat' && get().room) dispatchEvent(new Event('dl-chat')); else if (a === 'camera') get().setSettings({ camera: g.settings.camera });
+          else if (a === 'chat' && get().room) dispatchEvent(new Event('dl-chat')); else if (a === 'camera') { get().setSettings({ camera: g.settings.camera }); if (!g.fly) toast(CAMERAS[g.settings.camera], 1400); }
         },
         onLap: (n, t, rec) => { const s = get().session; if (s.kind === 'net') tell('lap', n); if (rec) ghosts.offer(s.map, rec); const b = bests.get(s.map); if (!b || t < b) { bests.set(s.map, t); s.pb = t; const won = medalFor(s.map, t); if (won && won !== medalFor(s.map, b)) { s.medal = won; toast(`${won[0].toUpperCase()}${won.slice(1)} medal!`); } else if (b) toast('New best lap'); } },
         onDrift: (v) => { if (get().session?.kind === 'net') tell('drift', v); },

@@ -3,18 +3,18 @@ import { MAPS } from '../sim/maps.js';
 import { CARS, CAR_IDS, PAINTS } from '../sim/cars.js';
 import { buildWorld, gridPose, poseAt, HALF } from '../sim/track.js';
 import { Recorder, Ghost } from '../sim/ghost.js';
-import { createCar, placeCar, stepCar, gearing } from '../sim/physics.js';
+import { createCar, placeCar, stepCar, restPose, gearing } from '../sim/physics.js';
 import { botInput } from '../sim/bot.js';
 import { clamp, lerp, wrapAngle } from '../sim/rng.js';
 import { LOOKS, QUALITY } from './looks.js';
 import { buildScenery } from './scenery.js';
 import { createDrone, stepDrone } from '../sim/drone.js';
 import { CarView, DroneView, loadCar, setNight, setEnv } from './carModel.js';
-import { Dust, Skids, PaintPass } from './effects.js';
+import { Dust, Skids, Scraps, PaintPass } from './effects.js';
 import { Sound } from './sound.js';
 import { Input } from './input.js';
 
-const DT = 1 / 120, DELAY = 130, IDLE = { throttle: 0, brake: 1, steer: 0, hand: true };
+const DT = 1 / 120, IDLE = { throttle: 0, brake: 1, steer: 0, hand: true };
 const BOT_NAMES = ['Ilse', 'Tomas', 'Nadia', 'Rurik', 'Mae', 'Oskar', 'Juno'];
 
 /**
@@ -25,7 +25,7 @@ export class Game {
   constructor(canvas, settings, hooks) {
     this.hooks = hooks; this.settings = settings; this.canvas = canvas; this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(55, 1, 0.3, 1200);
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.info.autoReset = false;
-    this.sound = new Sound(); this.input = new Input((a, d) => this.action(a, d)); this.dust = new Dust(this.scene); this.skids = new Skids(this.scene);
+    this.sound = new Sound(); this.input = new Input((a, d) => this.action(a, d)); this.dust = new Dust(this.scene); this.skids = new Skids(this.scene); this.smoke = new Dust(this.scene, 160); this.smoke.mat.uniforms.c.value.set('#4a4642'); this.scraps = new Scraps(this.scene);
     this.focus = new THREE.Vector3(); this.look = new THREE.Vector3(); this.mode = 'garage'; this.offset = 0; this.t = 0; this.auto = 1; this.slow = 0; this.fast = 0; this.showAngle = 0.7; this.ents = new Map(); this.bots = [];
     this.bindShowroom(); this.applySettings(settings, true); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas.parentElement);
     this.last = performance.now(); this.loop = this.loop.bind(this); this.r.setAnimationLoop(this.loop);
@@ -34,7 +34,7 @@ export class Game {
   get q() { return QUALITY[this.settings.quality] || QUALITY.medium; }
 
   applySettings(s, first) {
-    const changed = first || s.quality !== this.settings.quality; this.settings = s; this.sound.volume(s.sfx);
+    const changed = first || s.quality !== this.settings.quality; if (s.camera !== this.settings.camera) this.camPos = null; this.settings = s; this.sound.volume(s.sfx);
     if (changed) { this.auto = 1; this.pass?.dispose(); this.pass = new PaintPass(this.r, this.q.msaa); if (this.scenery) this.setMap(this.world.id, true); }
     this.resize();
   }
@@ -42,7 +42,7 @@ export class Game {
     // small, dense phone screens need more than one pixel per CSS pixel
     const p = this.canvas.parentElement, w = p.clientWidth || 1, h = p.clientHeight || 1; this.r.setPixelRatio(1);
     const dpr = devicePixelRatio || 1, s = this.auto * Math.max(this.q.scale * Math.min(dpr, this.settings.quality === 'high' ? 1.5 : 1), Math.min(dpr, 1150 / Math.max(w, h)) * 0.95); this.rw = Math.max(2, Math.round(w * s)); this.rh = Math.max(2, Math.round(h * s));
-    this.r.setSize(this.rw, this.rh, false); this.pass.size(this.rw, this.rh); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.dust.mat.uniforms.h.value = this.rh;
+    this.r.setSize(this.rw, this.rh, false); this.pass.size(this.rw, this.rh); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.dust.mat.uniforms.h.value = this.smoke.mat.uniforms.h.value = this.rh;
   }
 
   setMap(id, force) {
@@ -132,23 +132,38 @@ export class Game {
   setPlayers(list) {
     if (this.mode !== 'drive' || this.o.kind !== 'net') return; const keep = new Set();
     for (const p of list) if (p.id !== this.o.me && p.driving && p.online) { keep.add(p.id); const old = this.ents.get(p.id), drone = p.role === 'drone'; if (old && old.drone !== drone) { old.view.dispose(); this.ents.delete(p.id); }
-      if (!this.ents.has(p.id)) { const view = drone ? new DroneView(p) : new CarView(CARS[p.car], p); view.root.visible = false; this.scene.add(view.root); this.ents.set(p.id, { id: p.id, name: p.name, drone, color: p.color, view, buf: [], spec: CARS[p.car], x: 0, y: -999, z: 0, vx: 0, vz: 0, prog: -1e9, vf: 0 }); } }
+      if (!this.ents.has(p.id)) { const view = drone ? new DroneView(p) : new CarView(CARS[p.car], p); view.root.visible = false; this.scene.add(view.root); this.ents.set(p.id, { id: p.id, name: p.name, drone, color: p.color, view, buf: [], spec: CARS[p.car], x: 0, y: -999, z: 0, vx: 0, vz: 0, prog: -1e9, vf: 0, lag: 60, delay: 130 }); } }
     for (const [id, e] of this.ents) if (!keep.has(id)) { e.view.dispose(); this.ents.delete(id); }
   }
-  receive(states) { if (this.mode !== 'drive') return; for (const id in states) { const e = this.ents.get(id), s = states[id]; if (e && (!e.buf.length || s[0] > e.buf.at(-1)[0])) { e.buf.push(s); if (e.buf.length > 30) e.buf.shift(); } } }
-  sample(e, t, dt) {
-    const b = e.buf; if (!b.length) return; let i = b.length - 1; while (i > 0 && b[i][0] > t) i--; const a = b[i], c = b[i + 1]; let x, y, z, yaw, k = 0; const land = 0;
+  receive(states) { if (this.mode !== 'drive') return; for (const id in states) { const e = this.ents.get(id), s = states[id]; if (e && (!e.buf.length || s[0] > e.buf.at(-1)[0])) { e.buf.push(s); const late = clamp(this.now() - s[0], 0, 600); e.lag = lerp(e.lag, late, late > e.lag ? 0.3 : 0.03); if (e.buf.length > 30) e.buf.shift(); } } }
+  /** Places a networked car. Playback runs just far enough behind to have two real positions to blend; when updates are late it drives on along its curve. */
+  sample(e, now, dt) {
+    const b = e.buf, w = this.world; if (!b.length) return; e.delay += (clamp(e.lag + 60, 100, 300) - e.delay) * Math.min(1, dt * 1.5); const t = now - e.delay;
+    let i = b.length - 1; while (i > 0 && b[i][0] > t) i--; const a = b[i], c = b[i + 1], p = b[i - 1]; let x, y, z, yaw, k = 0;
     if (c && a[0] <= t && Math.hypot(c[1] - a[1], c[3] - a[3]) < 25) { k = (t - a[0]) / (c[0] - a[0]); x = lerp(a[1], c[1], k); y = lerp(a[2], c[2], k); z = lerp(a[3], c[3], k); yaw = a[4] + wrapAngle(c[4] - a[4]) * k; }
-    else { const ex = clamp((t - a[0]) / 1000, 0, 0.35); x = a[1] + a[7] * ex; z = a[3] + a[8] * ex; y = a[2]; yaw = a[4]; }
-    const s = c || a, yr = dt ? wrapAngle(yaw - (e.yaw ?? yaw)) / dt : 0;
-    if (e.view.dirtColor) e.view.dirtColor.value.set(LOOKS[this.world.id].dust);
-    Object.assign(e, { x, y, z, yaw, pitch: lerp(a[5], s[5], k), roll: lerp(a[6], s[6], k), vx: s[7], vz: s[8], steer: s[9], brk: s[10] & 2, thr: s[10] & 1, ground: !(s[10] & 8), hand: s[10] & 4, boosting: !!(s[10] & 16), prog: s[11], lap: s[12], slip: s[13], yawRate: yr, land });
+    else {
+      const ex = clamp((t - a[0]) / 1000, 0, 0.5), gap = p ? (a[0] - p[0]) / 1000 : 0, near = gap > 0.02 && gap < 0.4, r = near ? clamp(wrapAngle(a[4] - p[4]) / gap, -2.5, 2.5) : 0, vy = near ? clamp((a[2] - p[2]) / gap, -16, 16) : 0, h = r * ex * 0.5, sh = Math.sin(h), ch = Math.cos(h);
+      x = a[1] + (a[7] * ch + a[8] * sh) * ex; z = a[3] + (a[8] * ch - a[7] * sh) * ex; yaw = a[4] + r * ex; y = a[2] + vy * ex - (e.drone ? 0 : 7.2 * ex * ex);
+    }
+    const s = c || a, first = !e.view.root.visible && e.y < -900; let pitch = lerp(a[5], s[5], k), roll = lerp(a[6], s[6], k);
+    if (!first && dt) { // ease out of any correction instead of jumping
+      const dx = e.x + e.vx * dt - x, dz = e.z + e.vz * dt - z, m = Math.exp(-dt * 9); if (Math.hypot(dx, dz) < 9) { x += dx * m; z += dz * m; yaw += wrapAngle(e.yaw - yaw) * Math.exp(-dt * 14); }
+    }
+    const air = !!(s[10] & 8);
+    if (e.drone) y = Math.max(y, w.height(x, z) + 0.3);
+    else { // the ground decides the height, never the network: a late update on a hill used to bury the car
+      const g = restPose(w, x, z, yaw, e.spec), up = air ? Math.max(0, y - g.y) : 0, q = Math.min(1, dt * 14); e.up = first ? up : lerp(e.up || 0, up, air ? 1 : q); y = g.y + e.up;
+      if (!air) { pitch = first ? g.pitch : lerp(e.pitch, g.pitch, q); roll = first ? g.roll : lerp(e.roll, g.roll, q); }
+      e.view.dirtColor.value.set(LOOKS[w.id].dust); const d = Math.floor(s[10] / 32); for (let n = 0; n < 4; n++) (e.dmg ||= [0, 0, 0, 0])[n] = ((d >> (n * 3)) & 7) / 7;
+    }
+    const yr = dt && !first ? wrapAngle(yaw - e.yaw) / dt : 0;
+    Object.assign(e, { x, y, z, yaw, pitch, roll, vx: s[7], vz: s[8], steer: s[9], brk: s[10] & 2, thr: s[10] & 1, ground: !air, hand: s[10] & 4, boosting: !!(s[10] & 16), prog: s[11], lap: s[12], slip: s[13], yawRate: yr, land: 0 });
     e.vf = e.vx * Math.sin(yaw) + e.vz * Math.cos(yaw); e.view.root.visible = true; if (b[0][0] < t - 2000 && b.length > 2) b.shift();
   }
 
   action(a, down) {
     if (a === 'camera' && this.mode === 'drive' && this.fly) { this.dcam = 1 - this.dcam; return; }
-    if (a === 'camera' && this.mode === 'drive') { this.settings.camera = (this.settings.camera + 1) % 3; this.camPos = null; }
+    if (a === 'camera' && this.mode === 'drive') { this.settings.camera = (this.settings.camera + 1) % 4; this.camPos = null; }
     if (a === 'reset') this.respawn(); this.hooks.onAction(a, down);
   }
   /** Every car on the stage, nearest to the front first. */
@@ -157,14 +172,14 @@ export class Game {
     if (this.mode === 'drive' && this.fly && !this.paused) { // hop to the next car, or back to the road when there are none
       const list = this.cars(), t = list[this.hop++ % Math.max(1, list.length)] || poseAt(this.world, this.car.idx * this.world.ds), s = Math.sin(t.yaw), q = Math.cos(t.yaw); Object.assign(this.car, { x: t.x - s * 11, z: t.z - q * 11, y: t.y + 4.5, yaw: t.yaw, vx: t.vx || 0, vz: t.vz || 0, vy: 0, yawRate: 0, idx: -1 }); this.prev = { ...this.car }; return;
     }
-    if (this.mode !== 'drive' || this.paused || this.now() < this.o.startAt) return; const c = this.car, w = this.world, p = c.prog; placeCar(c, w, poseAt(w, c.idx * w.ds, 0), p); c.gy = undefined; this.prev = { ...c }; this.lost = 0; this.camPos = null; this.camYaw = c.yaw; this.drift.cur = 0; }
+    if (this.mode !== 'drive' || this.paused || this.now() < this.o.startAt) return; const c = this.car, w = this.world, p = c.prog; placeCar(c, w, poseAt(w, c.idx * w.ds, 0), p); c.dmg.fill(0); c.gy = undefined; this.prev = { ...c }; this.lost = 0; this.camPos = null; this.camYaw = c.yaw; this.drift.cur = 0; }
 
   step() {
     const now = this.now(), o = this.o, go = o.mode === 'cruise' || now >= o.startAt, c = this.car, w = this.world, others = [...this.bots.map((b) => b.c), ...this.ents.values()];
     Object.assign(this.prev, { x: c.x, y: c.y, z: c.z, yaw: c.yaw, pitch: c.pitch, roll: c.roll });
     const inp = !go ? { ...this.inp, throttle: 0, brake: 1, hand: true, boost: false } : this.finished ? (o.mode === 'race' ? { ...botInput(c, w, 0.6), throttle: 0.25 } : IDLE) : this.inp;
     if (this.fly) { stepDrone(c, this.dinp, DT, w); if (c.hit > 3) { this.sound.thud(c.hit * 0.6); this.shake = Math.min(1, c.hit / 16); this.input.rumble(c.hit / 14); } } else stepCar(c, inp, DT, w, others); if (!go && !this.fly) c.thr = this.inp.throttle;
-    if (c.hit > 2.5) { this.sound.thud(c.hit); this.shake = Math.min(1, c.hit / 14); this.input.rumble(c.hit / 12); this.drift.cur = 0; } if (c.land > 1.5) { this.view.landing = c.land; this.sound.thud(c.land * 0.8); this.shake = Math.max(this.shake, c.land / 22); this.input.rumble(c.land / 14, 90); for (let i = 0; i < 8; i++) this.puff(c, 0.8, i % 2 ? 1 : -1); }
+    if (c.hit > 2.5) { this.sound.thud(c.hit); if (c.hit > 5) this.sound.crash(c.hit); this.shake = Math.min(1, c.hit / 14); this.input.rumble(c.hit / 12); this.drift.cur = 0; } if (c.land > 1.5) { this.view.landing = c.land; this.sound.thud(c.land * 0.8); this.shake = Math.max(this.shake, c.land / 22); this.input.rumble(c.land / 14, 90); for (let i = 0; i < 8; i++) this.puff(c, 0.8, i % 2 ? 1 : -1); }
     for (const b of this.bots) { Object.assign(b.prev, { x: b.c.x, y: b.c.y, z: b.c.z, yaw: b.c.yaw, pitch: b.c.pitch, roll: b.c.roll }); stepCar(b.c, go ? botInput(b.c, w, b.fin ? b.skill * 0.6 : Math.min(0.99, b.skill + (this.fly || this.finished ? 0 : clamp((c.prog - b.c.prog) / 220, -1, 1) * 0.045)), b.line) : IDLE, DT, w, [c, ...this.bots.filter((q) => q !== b).map((q) => q.c)]); if (b.c.stuck > 260) { placeCar(b.c, w, poseAt(w, b.c.idx * w.ds, b.line), b.c.prog); b.c.gy = undefined; b.c.stuck = 0; } if (o.mode === 'race' && !b.fin && b.c.prog >= o.laps * w.length) b.fin = now - o.startAt; }
     if (!go || this.fly) return;
     if (!this.launched) { const d = this.gas ? this.gas - o.startAt : -1e9; if (this.held && d > -350 && d < 220) { this.launched = true; const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw); c.vx += fx * 6; c.vz += fz * 6; this.cheer('Perfect start', '', 0.3); } else if (now - o.startAt > 220) this.launched = true; }
@@ -193,7 +208,7 @@ export class Game {
   loop() {
     const t = performance.now(), dt = Math.min(0.1, (t - this.last) / 1000); this.last = t; this.t += dt; if (!this.scenery) return;
     this.r.info.reset(); if (this.mode === 'drive') this.drive(dt); else this.idle(dt);
-    this.dust.update(this.paused ? 0 : dt); this.skids.update(); this.scenery.update(this.t, this.camera, this.focus, this.rh / 900);
+    this.dust.update(this.paused ? 0 : dt); this.smoke.update(this.paused ? 0 : dt); this.scraps.update(this.paused ? 0 : dt, this.world); this.skids.update(); this.scenery.update(this.t, this.camera, this.focus, this.rh / 900);
     const sp = this.mode === 'drive' && !this.paused ? Math.hypot(this.car.vx, this.car.vz) : 0; this.pass.render(this.scene, this.camera, this.settings.paint ? this.q.paint : 0, this.q.paint && this.settings.blur !== false ? clamp((sp - 16) / 50, 0, 1) * 0.85 + (this.car?.boosting ? 0.35 : 0) : 0); this.adapt(dt);
   }
   /** Trade sharpness for frame rate on slower machines, and claw it back when there is room. */
@@ -214,18 +229,26 @@ export class Game {
     if (!this.paused) {
       if (o.mode === 'race') { const n = Math.ceil((o.startAt - now) / 1000); if (n !== this.count) { if (n >= 0 && n <= 3) this.sound.beep(n ? 440 : 880, n ? 0.18 : 0.5, 0.25); this.count = n; } }
       this.acc = Math.min(this.acc + dt, 0.1); while (this.acc >= DT) { this.step(); this.acc -= DT; }
-      for (const e of this.ents.values()) this.sample(e, now - DELAY, dt);
+      for (const e of this.ents.values()) this.sample(e, now, dt);
     }
     const f = this.acc / DT, mix = (p, s) => ({ x: lerp(p.x, s.x, f), y: lerp(p.y, s.y, f), z: lerp(p.z, s.z, f), yaw: p.yaw + wrapAngle(s.yaw - p.yaw) * f, pitch: s.pitch, roll: s.roll, vf: s.vf, steer: s.steer, brk: s.brk || s.hand, boosting: s.boosting, land: 0, ground: s.ground, yawRate: s.yawRate });
-    const m = mix(this.prev, c), vdt = this.paused ? 0 : dt; m.land = this.view.landing || 0; this.view.landing = 0; this.view.update(m, vdt, w); this.view.root.visible = this.fly ? this.dcam === 1 : this.settings.camera !== 2;
+    const m = mix(this.prev, c), vdt = this.paused ? 0 : dt; m.land = this.view.landing || 0; this.view.landing = 0; this.view.update(m, vdt, w); this.view.root.visible = this.fly ? this.dcam === 1 : this.settings.camera !== 3;
     if (this.ghostView) { const on = !this.finished && now >= o.startAt, g = this.ghost.pose(now - this.lapStart), d = Math.hypot(g.x - c.x, g.z - c.z); this.ghostView.root.visible = on && d > 2.5; if (this.ghostView.root.visible) this.ghostView.update({ ...g, pitch: 0, roll: 0, steer: 0, brk: 0, land: 0, yawRate: 0 }, vdt, w); }
     for (const b of this.bots) b.view.update(mix(b.prev, b.c), vdt, w); for (const e of this.ents.values()) if (e.view.root.visible) e.view.update(e, vdt, w);
+    if (!this.fly) this.wear(this.view, c, c.dmg, dt); for (const b of this.bots) this.wear(b.view, b.c, b.c.dmg, dt); for (const e of this.ents.values()) if (e.dmg) this.wear(e.view, e, e.dmg, dt);
     if (!this.paused) { if (!this.fly) this.trails('me', c, dt); for (const b of this.bots) this.trails(b.id, b.c, dt); for (const e of this.ents.values()) if (e.view.root.visible && !e.drone) this.trails(e.id, e, dt); }
-    if (this.paused || (this.finished && o.mode === 'race')) { this.orbit(m, dt); this.view.root.visible = true; } else { this.orb = undefined; if (this.fly) this.pilot(m, c, dt); else this.chase(m, c, dt); } this.clearView(m); this.aimLamp(m, this.fly ? 0 : 0.75, this.fly ? 30 : 17);
+    const still = this.paused || (this.finished && o.mode === 'race'), inside = !this.fly && !still && this.settings.camera === 2 && !(o.mode === 'race' && o.startAt - now > 700); if (!this.fly) this.view.inside(inside, m, vdt); const near = inside ? 0.07 : 0.3; if (this.camera.near !== near) { this.camera.near = near; this.camera.updateProjectionMatrix(); } this.isIn = inside;
+    if (still) { this.orbit(m, dt); this.view.root.visible = true; } else { this.orb = undefined; if (this.fly) this.pilot(m, c, dt); else this.chase(m, c, dt); } if (inside) { for (const b of this.bots) b.view.root.visible = true; } else this.clearView(m); this.aimLamp(m, this.fly ? 0 : 0.75, this.fly ? 30 : 17);
     if (this.fly) this.focus.set(m.x + Math.sin(m.yaw) * 18, w.height(m.x, m.z), m.z + Math.cos(m.yaw) * 18); else this.focus.set(m.x, m.y, m.z);
     if (!this.paused) this.sound[this.fly ? 'fly' : 'update'](c, new Map([...this.bots.map((b) => [b.id, b.c]), ...this.ents]), this.camera.position, this.scenery.look);
-    if (o.kind === 'net' && now - this.sent > 48) { this.sent = now; const r = (v, k = 100) => Math.round(v * k) / k; this.hooks.send([Math.round(now), r(c.x), r(c.y), r(c.z), r(c.yaw, 1e3), r(c.pitch, 1e3), r(c.roll, 1e3), r(c.vx), r(c.vz), r(c.steer), (c.thr > 0.1 ? 1 : 0) | (c.brk > 0.1 ? 2 : 0) | (c.hand ? 4 : 0) | (c.ground ? 0 : 8) | (c.boosting ? 16 : 0), r(c.prog, 10), this.lapN, r(c.slip)]); }
+    if (o.kind === 'net' && now - this.sent > 48) { this.sent = now; const r = (v, k = 100) => Math.round(v * k) / k; this.hooks.send([Math.round(now), r(c.x), r(c.y), r(c.z), r(c.yaw, 1e3), r(c.pitch, 1e3), r(c.roll, 1e3), r(c.vx), r(c.vz), r(c.steer), (c.thr > 0.1 ? 1 : 0) | (c.brk > 0.1 ? 2 : 0) | (c.hand ? 4 : 0) | (c.ground ? 0 : 8) | (c.boosting ? 16 : 0) | (c.dmg ? c.dmg.reduce((n, d, i) => n | (Math.round(d * 7) << (i * 3 + 5)), 0) : 0), r(c.prog, 10), this.lapN, r(c.slip)]); }
     if ((this.hudT += dt) > 0.08) { this.hudT = 0; this.hooks.onHud(this.hud(now)); }
+  }
+  /** Bends the bodywork to match the damage, throws parts when it gets worse, and lets a smashed front smoke. */
+  wear(view, c, dmg, dt) {
+    const s = Math.sin(c.yaw), q = Math.cos(c.yaw), at = (l, f) => [c.x + s * f + q * l, c.y + 0.6, c.z + q * f - s * l], zone = view.batter(dmg);
+    if (zone >= 0) this.scraps.burst(...at(...[[0, 1.9], [0, -1.9], [0.9, 0.2], [-0.9, 0.2]][zone]), c.vx || 0, c.vz || 0, view.paint.color, 14);
+    if (dmg[0] > 0.6 && !this.paused && Math.random() < dt * (dmg[0] > 0.85 ? 26 : 12)) { const R = Math.random, [x, y, z] = at((R() - 0.5) * 0.7, 1.4); this.smoke.puff(x, y + 0.3, z, (c.vx || 0) * 0.55 + R() - 0.5, 1.3 + R(), (c.vz || 0) * 0.55 + R() - 0.5, 1 + R(), 0.9 + R() * 0.6, view.isIn ? 0.13 : 0.42); }
   }
   pilot(m, c, dt) {
     const cam = this.camera, sp = Math.hypot(c.vx, c.vz); this.shake = Math.max(0, this.shake - dt * 2.6);
@@ -236,11 +259,11 @@ export class Game {
   chase(m, c, dt) {
     const cam = this.camera, mode = this.settings.camera, sp = Math.hypot(c.vx, c.vz), dir = sp > 5 && c.vf > 0 ? Math.atan2(c.vx, c.vz) : m.yaw, w = this.world, tall = cam.aspect < 0.9;
     this.camYaw += wrapAngle(m.yaw + wrapAngle(dir - m.yaw) * 0.55 - this.camYaw) * Math.min(1, dt * 5.5); this.shake = Math.max(0, this.shake - dt * 2.6);
-    const [d, h, a, fov] = mode === 2 ? [0, 0, 0, 72] : mode === 1 ? [10.5, 7.4, 3, 50] : [tall ? 8.6 : 6.9, tall ? 4 : 2.9, 3.4, 56], s = Math.sin(this.camYaw), q = Math.cos(this.camYaw);
+    const [d, h, a, fov] = mode === 3 ? [0, 0, 0, 72] : mode === 2 ? [6.9, 2.9, 3.4, tall ? 74 : 60] : mode === 1 ? [10.5, 7.4, 3, 50] : [tall ? 8.6 : 6.9, tall ? 4 : 2.9, 3.4, 56], s = Math.sin(this.camYaw), q = Math.cos(this.camYaw);
     // glance into the corner, and let rough ground reach the camera
     this.peek = lerp(this.peek || 0, clamp(c.yawRate * 0.16 + c.steer * 0.05, -0.24, 0.24), Math.min(1, dt * 5)); const ls = Math.sin(this.camYaw + this.peek), lq = Math.cos(this.camYaw + this.peek);
     if (c.off && c.ground && !this.paused) this.shake = Math.max(this.shake, clamp(sp / 45, 0, 1) * 0.16);
-    if (mode === 2) { cam.position.set(m.x + Math.sin(m.yaw) * 0.35, m.y + 1.42, m.z + Math.cos(m.yaw) * 0.35); this.look.set(m.x + Math.sin(m.yaw) * 12, m.y + 1.0 + Math.sin(m.pitch) * 11, m.z + Math.cos(m.yaw) * 12); }
+    if (mode === 3) { cam.position.set(m.x + Math.sin(m.yaw) * 0.35, m.y + 1.42, m.z + Math.cos(m.yaw) * 0.35); this.look.set(m.x + Math.sin(m.yaw) * 12, m.y + 1.0 + Math.sin(m.pitch) * 11, m.z + Math.cos(m.yaw) * 12); }
     else {
       const x = m.x - s * d, z = m.z - q * d, y = Math.max(m.y + h, w.height(x, z) + 1.1); if (!this.camPos) this.camPos = new THREE.Vector3(x, y, z); this.camPos.x = x; this.camPos.z = z; this.camPos.y += (y - this.camPos.y) * Math.min(1, dt * 7); cam.position.copy(this.camPos); this.look.set(m.x + ls * a, m.y + 1, m.z + lq * a);
     }
@@ -249,6 +272,7 @@ export class Game {
       const k = clamp((left - 0.7) / Math.max(1, Math.min(4, this.sweep / 1000) - 0.7), 0, 1), e = k * k * (3 - 2 * k), A = m.yaw + Math.PI - e * 2.75, D = lerp(6.9, 8.6, e), x = m.x + Math.sin(A) * D, z = m.z + Math.cos(A) * D;
       cam.position.set(x, Math.max(m.y + lerp(2.9, 4.2, e), w.height(x, z) + 0.5), z); this.look.set(m.x + Math.sin(m.yaw) * 3.4 * (1 - e), m.y + lerp(1, 0.75, e), m.z + Math.cos(m.yaw) * 3.4 * (1 - e)); this.view.root.visible = true;
     }
+    if (this.isIn) { this.view.cabin.view(cam, this.view.body, dt, this.peek * 1.15, this.shake, this.t); cam.fov += (fov + clamp(sp / 48, 0, 1) * 6 + (c.boosting ? 6 : 0) - cam.fov) * Math.min(1, dt * (Math.abs(cam.fov - fov) > 16 ? 30 : 4)); cam.updateProjectionMatrix(); return; }
     if (this.shake) { const k = this.shake * 0.16; cam.position.x += Math.sin(this.t * 71) * k; cam.position.y += Math.sin(this.t * 83) * k; }
     cam.lookAt(this.look); cam.fov += (fov + clamp(sp / 48, 0, 1) * 13 + (c.boosting ? 9 : 0) - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix();
   }
@@ -288,9 +312,9 @@ export class Game {
       this.overtakes(order); const i = order.findIndex((r) => r.me), v = Math.max(12, Math.abs(c.vf)), G = (r) => r && !r.fin && r.prog > -1e8 ? { name: r.name, s: Math.abs(r.prog - c.prog) / v } : null; if (now > o.startAt + 2000 && !this.finished) gap = { front: G(order[i - 1]), back: G(order[i + 1]) };
       if (this.ghost && !this.finished && now - this.lapStart > 1500) split = (now - this.lapStart - this.ghost.timeAt(c.prog - this.lapN * w.length)) / 1000;
     }
-    return { mode: o.mode, kmh: Math.round(Math.abs(c.vf) * 3.6), ...gearing(c.vf, c.spec.top), boost: c.boost, boosting: c.boosting, draft: c.draft > 0.3, count: race ? Math.ceil((o.startAt - now) / 1000) : -9, time: race ? Math.max(0, this.finished || now - o.startAt) : 0, lap: Math.min(this.lapN + 1, o.laps), laps: o.laps, best: this.lapBest, finished: this.finished, order, gap, split, feed: this.feed.filter((f) => this.t - f.at < 2.4), next, jump, back: back && race, off: c.dist > 26 && race, wet: c.wet,
+    return { mode: o.mode, kmh: Math.round(Math.abs(c.vf) * 3.6), ...gearing(c.vf, c.spec.top), dmg: c.dmg.some((d) => d > 0.07) ? c.dmg.map((d) => Math.round(d * 7) / 7) : null, boost: c.boost, boosting: c.boosting, draft: c.draft > 0.3, count: race ? Math.ceil((o.startAt - now) / 1000) : -9, time: race ? Math.max(0, this.finished || now - o.startAt) : 0, lap: Math.min(this.lapN + 1, o.laps), laps: o.laps, best: this.lapBest, finished: this.finished, order, gap, split, feed: this.feed.filter((f) => this.t - f.at < 2.4), next, jump, back: back && race, off: c.dist > 26 && race, wet: c.wet,
       drift: race ? null : { cur: Math.round(this.drift.cur), best: this.drift.best, last: this.t - (this.drift.lastAt ?? -9) < 2 ? this.drift.last : 0 }, dots: [{ x: c.x, z: c.z, me: true }, ...this.bots.map((b) => ({ x: b.c.x, z: b.c.z })), ...[...this.ents.values()].filter((e) => e.buf.length).map((e) => ({ x: e.x, z: e.z }))] };
   }
-  talking(map) { for (const e of this.ents.values()) e.view.setTalking(!!map[e.id]); }
-  dispose() { this.stop(); this.r.setAnimationLoop(null); this.ro.disconnect(); this.input.dispose(); this.show?.dispose(); this.scenery?.root.removeFromParent(); this.scenery?.dispose(); this.dust.dispose(); this.skids.dispose(); this.pass.dispose(); this.env?.dispose(); this.pmrem?.dispose(); this.r.dispose(); this.sound.ctx?.close(); }
+  talking(map) { for (const e of this.ents.values()) e.view.setTalking(!!map[e.id]); this.sound.duck(this.settings.duck !== false && Object.keys(map).some((id) => id !== this.o?.me)); }
+  dispose() { this.stop(); this.r.setAnimationLoop(null); this.ro.disconnect(); this.input.dispose(); this.show?.dispose(); this.scenery?.root.removeFromParent(); this.scenery?.dispose(); this.dust.dispose(); this.smoke.dispose(); this.scraps.dispose(); this.skids.dispose(); this.pass.dispose(); this.env?.dispose(); this.pmrem?.dispose(); this.r.dispose(); this.sound.ctx?.close(); }
 }

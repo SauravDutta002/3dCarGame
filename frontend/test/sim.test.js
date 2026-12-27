@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MAPS, MAP_IDS } from '../src/sim/maps.js';
 import { CARS, CAR_IDS } from '../src/sim/cars.js';
 import { buildWorld, gridPose, locate } from '../src/sim/track.js';
-import { createCar, placeCar, stepCar } from '../src/sim/physics.js';
+import { createCar, placeCar, stepCar, restPose } from '../src/sim/physics.js';
 import { createDrone, stepDrone } from '../src/sim/drone.js';
 import { botInput } from '../src/sim/bot.js';
 import { Recorder, Ghost } from '../src/sim/ghost.js';
@@ -82,4 +82,14 @@ test('a recorded lap plays back where the car was, and knows its splits', () => 
 });
 test('medals: faster laps never earn a worse medal', () => {
   for (const id of MAP_IDS) { const [g, s, b] = targets(id); assert.ok(g < s && s < b); assert.equal(medalFor(id, g), 'gold'); assert.equal(medalFor(id, g + 1), 'silver'); assert.equal(medalFor(id, b), 'bronze'); assert.equal(medalFor(id, b + 1), null); assert.equal(medalFor(id, 0), null); assert.equal(nextMedal(id, 0).name, 'bronze'); assert.equal(nextMedal(id, b).name, 'silver'); assert.equal(nextMedal(id, s).name, 'gold'); assert.equal(nextMedal(id, g), null); }
+});
+test('a crash bends both cars where they touched, and a wreck still drives', () => {
+  const w = buildWorld('greenmoor', MAPS.greenmoor); w.height = () => 0; w.props.solid = new Map(); w.map = { ...w.map, half: 1e4 }; const idle = { throttle: 0, brake: 0, steer: 0 }, car = (id, z, v, yaw = 0) => { const c = placeCar(createCar(CARS[id], {}), w, { x: 0, y: 0, z, yaw }); c.vx = Math.sin(yaw) * v; c.vz = Math.cos(yaw) * v; return c; };
+  const crash = (a, b) => { for (let i = 0; i < 120; i++) { stepCar(a, idle, DT, w, [b]); stepCar(b, idle, DT, w, [a]); } }, a = car('kestrel', 0, 20), b = car('lynx', 8, 0); crash(a, b); assert.ok(a.dmg[0] > 0.2 && b.dmg[1] > 0.2 && a.dmg[1] === 0 && b.dmg[0] === 0, JSON.stringify([a.dmg, b.dmg]));
+  const s = car('kestrel', 0, 20), t = car('lynx', 8, 0, Math.PI / 2); crash(s, t); assert.ok(t.dmg[2] > 0.2 && t.dmg[3] === 0, JSON.stringify(t.dmg)); // facing +x, its left side is toward -z, where the hit comes from
+  const soft = car('kestrel', 0, 2.5), still = car('lynx', 4, 0); crash(soft, still); assert.ok(Math.max(...soft.dmg) < 0.05, 'a nudge leaves no mark');
+  const top = (d) => { const c = car('kestrel', 0, 40); c.dmg = d; for (let i = 0; i < 2400; i++) { c.z = 0; stepCar(c, { throttle: 1, brake: 0, steer: 0 }, DT, w); } return c.vf; }, ratio = top([1, 1, 1, 1]) / top([0, 0, 0, 0]); assert.ok(ratio > 0.85 && ratio < 0.95, ratio);
+});
+test('a resting car sits where the ground says, everywhere on a hilly stage', () => {
+  const w = buildWorld('pinefall', MAPS.pinefall), S = CARS.goliath; for (let i = 0; i < w.n; i += 5) { const y = Math.atan2(w.tx[i], w.tz[i]), r = restPose(w, w.x[i], w.z[i], y, S); assert.ok(r.y >= w.height(w.x[i], w.z[i]) - 0.121 && Math.abs(r.pitch) < 0.7 && Math.abs(r.roll) < 0.5); }
 });

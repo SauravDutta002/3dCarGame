@@ -9,7 +9,7 @@ if (!CAR_IDS.includes(profile.car)) profile.car = 'kestrel';
 
 export const useStore = create((set) => ({
   profile,
-  settings: load('dl.settings', { quality: touch ? 'low' : 'medium', paint: true, sfx: 0.6, voice: 1, ptt: false, camera: 0, full: true, blur: true }),
+  settings: load('dl.settings', { quality: touch ? 'low' : 'medium', paint: true, sfx: 0.6, voice: 1, ptt: false, camera: 0, full: true, blur: true, duck: true }),
   touch,
   solo: load('dl.solo', { mode: 'race', map: 'dustbone', laps: 2, bots: 5, level: 1, role: 'car', ghost: true }),
   net: 'idle', // idle | connecting | online | lost

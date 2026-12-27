@@ -20,6 +20,27 @@ export class Dust {
   dispose() { this.obj.removeFromParent(); this.geo.dispose(); this.mat.dispose(); }
 }
 
+/** Paint chips, bent trim and sparks thrown off in a crash. */
+export class Scraps {
+  constructor(scene, n = 90) {
+    this.n = n; this.i = 0; this.p = Array.from({ length: n }, () => ({ life: 0 })); this.o = new THREE.Object3D(); this.c = new THREE.Color();
+    this.obj = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), n); this.obj.frustumCulled = false; this.o.scale.setScalar(0); this.o.updateMatrix(); for (let i = 0; i < n; i++) { this.obj.setMatrixAt(i, this.o.matrix); this.obj.setColorAt(i, this.c); } scene.add(this.obj);
+  }
+  burst(x, y, z, vx, vz, color, count) {
+    const R = Math.random, r = (k) => (R() - 0.5) * k;
+    for (let q = 0; q < count; q++) { const i = (this.i = (this.i + 1) % this.n), hot = q % 2 === 0; this.p[i] = { x: x + r(0.8), y: y + r(0.4), z: z + r(0.8), vx: vx * 0.6 + r(9), vy: 1.5 + R() * 4.5, vz: vz * 0.6 + r(9), a: r(6), b: r(6), sa: r(24), sb: r(24), life: hot ? 0.35 + R() * 0.3 : 1.6 + R(), s: hot ? [0.02, 0.02, 0.16] : [0.05 + R() * 0.13, 0.015, 0.05 + R() * 0.1] }; this.obj.setColorAt(i, hot ? this.c.set('#ffb52e') : q % 4 === 1 ? this.c.copy(color).multiplyScalar(0.85) : this.c.set('#23211e')); }
+    this.obj.instanceColor.needsUpdate = true;
+  }
+  update(dt, w) {
+    if (!dt) return; let any = false; for (const [i, p] of this.p.entries()) {
+      if (p.life <= 0) continue; any = true; p.life -= dt; p.vy -= 14.5 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.a += p.sa * dt; p.b += p.sb * dt; const g = w.height(p.x, p.z) + 0.03; if (p.y < g) { p.y = g; p.vy *= -0.35; p.vx *= 0.6; p.vz *= 0.6; p.sa *= 0.5; p.sb *= 0.5; }
+      this.o.position.set(p.x, p.y, p.z); this.o.rotation.set(p.a, p.b, 0); this.o.scale.set(...p.s).multiplyScalar(p.life > 0 ? Math.min(1, p.life * 4) : 0); this.o.updateMatrix(); this.obj.setMatrixAt(i, this.o.matrix);
+    }
+    if (any) this.obj.instanceMatrix.needsUpdate = true;
+  }
+  dispose() { this.obj.removeFromParent(); this.obj.geometry.dispose(); this.obj.material.dispose(); this.obj.dispose(); }
+}
+
 /** One ring buffer of tyre-mark quads shared by every car. */
 export class Skids {
   constructor(scene, n = 2600) {

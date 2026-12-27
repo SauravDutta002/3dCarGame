@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore, bests } from '../store.js';
 import { MAPS } from '../sim/maps.js';
 import { tell, leaveRoom } from '../net/client.js';
-import { TrackMap, Medal, fmt, ord } from './bits.jsx';
+import { TrackMap, Medal, Damage, Volumes, fmt, ord } from './bits.jsx';
 import { nextMedal } from '../sim/medals.js';
 import { Person, Chat, MicButton } from './Room.jsx';
 
@@ -58,13 +58,14 @@ function Pit({ h, session, fly, race, touch, isNet, room, me, game, onAgain, onE
     if (['Enter', ' ', 'ArrowUp', 'ArrowDown'].includes(e.key)) e.nativeEvent.stopImmediatePropagation(); const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return;
     e.preventDefault(); const all = [...nav.current.querySelectorAll('button')]; all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
   };
-  const items = [[fly ? 'Keep flying' : 'Keep driving', onResume], [fly ? 'Jump to a car' : 'Back on the road', () => { onResume(); game.pause(false); game.respawn(); }], ['Change camera', () => { onResume(); game.action('camera', true); }],
+  const items = [[fly ? 'Keep flying' : 'Keep driving', onResume], [fly ? 'Jump to a car' : h.dmg ? 'Repair my car' : 'Back on the road', () => { onResume(); game.pause(false); game.respawn(); }], ['Change camera', () => { onResume(); game.action('camera', true); }],
     isNet && !race && [fly ? 'Switch to my car' : 'Switch to FPV drone', () => tell('role', fly ? 'car' : 'drone')], ['Settings', () => set({ settingsOpen: true })], !isNet && ['Restart', onAgain], isNet && room?.host === me && ['Bring everyone back', () => tell('lobby')], isNet ? ['Leave room', leaveRoom, 1] : ['Quit to garage', onExit, 1]].filter(Boolean);
   return <div className="pit" role="dialog" aria-label={isNet ? 'Options' : 'Paused'} onKeyDown={keys}>
     <div className="board2"><h2>{isNet ? 'Options' : 'Paused'}</h2><nav ref={nav}>{items.map(([t, f, out], i) => <button key={t} className={out ? 'out' : ''} style={{ '--i': i }} onClick={f}><span>{t}</span></button>)}</nav>
-      {!touch && <Keys list={fly ? [['W A S D', 'Fly'], ['Space', 'Climb'], ['Shift', 'Descend'], ['Q E', 'Strafe'], ['R', 'Next car'], ['C', 'View']] : [['W A S D', 'Drive'], ['Space', 'Slide'], ['Shift', 'Boost'], ['R', 'Reset'], ['C', 'Camera'], ...(isNet ? [['M', 'Mic'], ['Enter', 'Chat']] : [])]} />}</div>
+      {!touch && <Keys list={fly ? [['W A S D', 'Fly'], ['Space', 'Climb'], ['Shift', 'Descend'], ['Q E', 'Strafe'], ['R', 'Next car'], ['C', 'View']] : [['W A S D', 'Drive'], ['Space', 'Slide'], ['Shift', 'Boost'], ['R', 'Reset, repair'], ['C', 'Camera'], ...(isNet ? [['M', 'Mic'], ['Enter', 'Chat']] : [])]} />}</div>
+    {isNet && <aside className="mix"><Volumes /></aside>}
     {!isNet && <aside><TrackMap id={session.map} w={22}>{h.dots.slice().reverse().map((d, i) => <circle key={i} cx={-d.x} cy={-d.z} r={d.me ? 34 : 22} className={d.me ? 'me' : ''} />)}</TrackMap><h3>{S.name}</h3>
-      <dl>{fly ? <div><dt>Height</dt><dd>{h.alt} m</dd></div> : race ? <><div><dt>Position</dt><dd>{pos}/{h.order.length}</dd></div><div><dt>Lap</dt><dd>{h.lap}/{h.laps}</dd></div><div><dt>Time</dt><dd>{fmt(h.time)}</dd></div></> : <div><dt>Best drift</dt><dd>{h.drift.best.toLocaleString()}</dd></div>}{record > 0 && !fly && <div><dt>Your record</dt><dd>{fmt(record)}</dd></div>}</dl></aside>}
+      <dl>{fly ? <div><dt>Height</dt><dd>{h.alt} m</dd></div> : race ? <><div><dt>Position</dt><dd>{pos}/{h.order.length}</dd></div><div><dt>Lap</dt><dd>{h.lap}/{h.laps}</dd></div><div><dt>Time</dt><dd>{fmt(h.time)}</dd></div></> : <div><dt>Best drift</dt><dd>{h.drift.best.toLocaleString()}</dd></div>}{record > 0 && !fly && <div><dt>Your record</dt><dd>{fmt(record)}</dd></div>}</dl><div className="mix"><Volumes voices={false} /></div></aside>}
   </div>;
 }
 const PAPER = ['#efb821', '#ff5a3c', '#4fd0ff', '#a6dc5a', '#fffaf0'];
@@ -85,7 +86,7 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
   const net = isNet && room?.phase === 'results' ? room.results.map((r) => ({ ...r, me: r.id === me })) : null, rows = net || result?.rows;
   return (
     <div className={`hud ${paused && !rows ? 'held' : ''} ${isNet ? 'multi' : ''}`} ref={box}>
-      <div className="tl"><button className="icon dark" aria-label="Pause and options" onClick={() => set({ paused: true })}>☰</button>
+      <div className="tl"><button className="icon dark" aria-label="Pause and options" onClick={() => set({ paused: true })}>☰</button>{!fly && <button className="icon dark" aria-label="Change camera" onClick={() => game.action('camera', true)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v12H3z" /><circle cx="12" cy="13" r="3.6" /></svg></button>}
         {fly ? <div className="pos"><p>{race ? <>Leader<br /><time>{h.order[0]?.name || '–'}</time></> : <>FPV drone<br /><time>{session.kind === 'solo' ? 'Solo' : 'Live'}</time></>}</p></div> : race ? <div className="pos"><strong>{pos}<small>/{h.order.length}</small></strong><p>Lap {h.lap}/{h.laps}<br /><time>{fmt(h.time)}</time></p></div> : <div className="pos"><p>Best drift<br /><time>{h.drift.best.toLocaleString()}</time></p></div>}</div>
       {!fly && race && (h.gap?.front || h.gap?.back || h.split != null) && !rows && <ul className="gaps">{h.split != null && <li className={h.split <= 0 ? 'up' : 'down'}><b>{h.split <= 0 ? '−' : '+'}{Math.abs(h.split).toFixed(2)}</b>your best</li>}{h.gap?.front && <li><b>{h.gap.front.s.toFixed(1)} s</b>to {h.gap.front.name}</li>}{h.gap?.back && <li className="behind"><b>{h.gap.back.s.toFixed(1)} s</b>{h.gap.back.name} behind</li>}</ul>}
       {!rows && h.feed?.length > 0 && <ol className="feed" role="status">{h.feed.map((f) => <li key={f.id}><b>{f.text}</b>{f.note && <span>{f.note}</span>}</li>)}</ol>}
@@ -100,7 +101,8 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
       {!fly && <div className={`speed ${h.boosting ? 'hot' : ''}`}><p><b>{h.gear}</b><strong>{h.kmh}</strong><span>km/h</span></p>
         <i className="revs"><i style={{ transform: `scaleX(${Math.min(1, h.rpm)})` }} className={h.rpm > 0.9 ? 'red' : ''} /></i>
         <i className="boost" role="meter" aria-label="Boost" aria-valuenow={Math.round(h.boost * 100)}><i style={{ transform: `scaleX(${h.boost})` }} /></i>
-        <small>{h.draft ? 'Slipstream' : h.boost > 0.25 ? (touch ? 'Boost ready' : 'Shift to boost') : 'Drift to fill boost'}</small></div>}
+        {h.dmg && <Damage d={h.dmg} />}
+        <small>{h.dmg?.some((d) => d > 0.7) ? (touch ? 'Repair from the menu' : 'R to repair') : h.draft ? 'Slipstream' : h.boost > 0.25 ? (touch ? 'Boost ready' : 'Shift to boost') : 'Drift to fill boost'}</small></div>}
       {isNet && <div className="talkbox">{typing ? <Chat autoFocus onDone={() => setTyping(false)} /> : recent.map((m) => <p key={m.at + m.id}><b>{m.name}</b> {m.text}</p>)}</div>}
       {!race && isNet && room && room.players.some((p) => p.drift) && <ol className="board">{[...room.players].filter((p) => p.drift).sort((a, b) => b.drift - a.drift).slice(0, 4).map((p) => <li key={p.id}>{p.name} <b>{p.drift.toLocaleString()}</b></li>)}</ol>}
       {touch && !rows && (fly ? <Sticks input={game.input} /> : <TouchPad input={game.input} />)}
