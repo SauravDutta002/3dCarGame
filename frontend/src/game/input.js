@@ -4,16 +4,29 @@ const ACTIONS = { KeyR: 'reset', KeyC: 'camera', KeyM: 'mic', Escape: 'menu', En
 
 export class Input {
   constructor(onAction) {
-    this.down = {}; this.touch = { steer: 0, up: 0, down: 0, hand: 0, boost: 0 }; this.on = onAction; this.active = false; this.pad = {};
+    this.keys = new Set(); this.fingers = new Map(); this.clear(); this.release(); this.on = onAction; this.active = false; this.pad = {};
     const typing = (e) => /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
     this.kd = (e) => {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (this.active && KEYS[e.code]) { this.down[KEYS[e.code]] = 1; e.preventDefault(); }
+      if (this.active && KEYS[e.code]) { if (!this.keys.has(e.code)) { this.keys.add(e.code); this.sync(); } e.preventDefault(); }
       const a = ACTIONS[e.code]; if (a && !e.repeat && (this.active || a === 'ptt')) { this.on(a, true); }
     };
-    this.ku = (e) => { if (KEYS[e.code]) this.down[KEYS[e.code]] = 0; if (e.code === 'KeyV') this.on('ptt', false); };
-    this.bl = () => { this.down = {}; this.on('ptt', false); };
+    this.ku = (e) => { if (this.keys.delete(e.code)) this.sync(); if (e.code === 'KeyV') this.on('ptt', false); };
+    this.bl = () => { this.clear(); this.on('ptt', false); };
     addEventListener('keydown', this.kd); addEventListener('keyup', this.ku); addEventListener('blur', this.bl);
+  }
+  clear() { this.keys.clear(); this.down = {}; }
+  /** Rebuild from every held key, so W and the up arrow can overlap. With left and right both held, the newer one steers. */
+  sync() {
+    const d = {}; for (const c of this.keys) { const k = KEYS[c]; d[k] = 1; if (k === 'left') d.right = 0; if (k === 'right') d.left = 0; }
+    this.down = d;
+  }
+  /** One entry per finger: lifting one never lets go of a button another finger still holds. */
+  press(id, key) { if (this.fingers.get(id) === key) return; this.fingers.delete(id); this.fingers.set(id, key); this.hold(); }
+  release(id) { if (id === undefined) this.fingers.clear(); else this.fingers.delete(id); this.hold(); }
+  hold() {
+    const t = { steer: 0, up: 0, down: 0, hand: 0, boost: 0 }; for (const k of this.fingers.values()) { if (k === 'left') t.steer = 1; else if (k === 'right') t.steer = -1; else t[k] = 1; }
+    this.touch = t;
   }
   read() {
     const d = this.down, t = this.touch; let steer = (d.left ? 1 : 0) - (d.right ? 1 : 0) + t.steer, up = d.up || t.up || 0, dn = d.down || t.down || 0, hand = !!(d.hand || t.hand), boost = !!(d.shift || d.e || t.boost);

@@ -2,11 +2,11 @@ import { clamp, wrapAngle } from './rng.js';
 import { locate, HALF } from './track.js';
 
 const G = 14.5;
-export const LATERAL = 17.5; // m/s² of cornering on a perfect surface
+export const LATERAL = 22.5; // m/s² of cornering on a perfect surface
 
 /** Fastest yaw rate the front tyres can ask for. Steering input scales this directly, so half lock means half the turn at any speed. */
 export function turnLimit(c, w, brake = 0, throttle = 1) {
-  const S = c.spec, speed = Math.abs(c.vf), grip = gripOf(c, w), kin = (speed * Math.tan(0.62 / (1 + speed * 0.016))) / S.wb;
+  const S = c.spec, speed = Math.abs(c.vf), grip = gripOf(c, w), kin = (speed * Math.tan(0.8 / (1 + speed * 0.014))) / S.wb;
   const load = 1.14 + (speed > 7 ? 0.26 * brake + 0.1 * (1 - throttle) : 0); // weight moves forward off the gas and on the brakes, so the nose bites
   const cap = (load * LATERAL * grip * (0.55 + 0.45 * S.turn)) / Math.max(speed, 4);
   return (kin * cap) / Math.cbrt(kin ** 3 + cap ** 3 + 1e-6); // smooth minimum of geometry and grip
@@ -29,7 +29,7 @@ export function stepCar(c, input, dt, w, others) {
   const S = c.spec, surf = w.map.surface;
   c.hit = 0; c.land = 0;
   // keys are on or off, so ease the wheel in, but let it snap back to centre and through a countersteer
-  const easing = input.steer * c.steer < 0 || Math.abs(input.steer) < Math.abs(c.steer) ? 9.5 : 6.2 - 2.4 * clamp(Math.abs(c.vf) / 45, 0, 1);
+  const easing = input.steer * c.steer < 0 || Math.abs(input.steer) < Math.abs(c.steer) ? 14 : 10 - 3 * clamp(Math.abs(c.vf) / 45, 0, 1);
   c.steer += clamp(input.steer - c.steer, -dt * easing, dt * easing);
   c.boosting = !!input.boost && c.boost > 0 && c.vf > 3; if (c.boosting) c.boost = Math.max(0, c.boost - dt * 0.36);
   c.draft = slipstream(c, others);
@@ -61,7 +61,7 @@ export function stepCar(c, input, dt, w, others) {
     if (input.hand && speed > 6) want += c.steer * 0.9 * S.tail;
     c.slip = Math.atan2(vl, Math.max(speed, 1));
     if (vf > 4) want += c.slip * (input.hand ? 0.7 : 1.7 * (1 - 0.7 * Math.min(1, sliding))); // self-aligning
-    c.yawRate += (want - c.yawRate) * Math.min(1, dt * (input.hand ? 6.5 : 10.5) * (0.5 + 0.5 * S.turn));
+    c.yawRate += (want - c.yawRate) * Math.min(1, dt * (input.hand ? 7.5 : 15) * (0.5 + 0.5 * S.turn));
 
     const power = 1 - 0.56 * sliding; // throttle holds a slide
     const bite = maxLat * (input.hand ? 0.42 / S.tail : power), dv = clamp(-vl, -bite * dt, bite * dt);

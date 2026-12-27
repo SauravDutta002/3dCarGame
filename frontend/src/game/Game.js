@@ -96,7 +96,7 @@ export class Game {
     this.input.active = true; this.sound.wake(); this.sound.drive(true);
   }
   stop() {
-    this.run = null; this.input.active = false; this.input.down = {}; this.sound.drive(false); if (this.mode !== 'drive') return;
+    this.run = null; this.input.active = false; this.input.clear(); this.sound.drive(false); if (this.mode !== 'drive') return;
     this.view?.dispose(); this.ghostView?.dispose(); this.ghostView = this.ghost = null; for (const b of this.bots) b.view.dispose(); for (const e of this.ents.values()) e.view.dispose(); this.view = null; this.bots = []; this.ents = new Map(); this.mode = 'garage'; this.skids.clear();
   }
   pause(on) { if (this.mode !== 'drive' || this.o.kind !== 'solo' || on === this.paused) return; this.paused = on; this.sound.drive(!on); if (on) this.pausedAt = Date.now(); else { const d = Date.now() - this.pausedAt; this.o.startAt += d; this.lapStart += d; } }

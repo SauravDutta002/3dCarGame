@@ -18,10 +18,20 @@ function PaceNote({ next, jump }) {
     <p>{!air && <strong>{next.grade}</strong>}<span><b>{air ? 'Jump' : next.dir > 0 ? 'Left' : 'Right'}</b><small>{air ? 'Keep it straight' : GRADE[next.grade]}</small></span></p>
     <i className="near"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, 1 - d / 150)).toFixed(2)})` }} /></i><em>{d > 8 ? `${Math.round(d / 10) * 10} m` : 'Now'}</em></div>;
 }
+/** Each side is one touch area: a finger just off a button still counts, and a thumb can slide between the arrows. */
 function TouchPad({ input }) {
-  const bind = (k, v) => ({ onPointerDown: (e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); input.touch[k] = v; }, onPointerUp: () => { input.touch[k] = 0; }, onPointerCancel: () => { input.touch[k] = 0; }, onContextMenu: (e) => e.preventDefault() });
-  useEffect(() => () => { input.touch = { steer: 0, up: 0, down: 0, hand: 0, boost: 0 }; }, [input]);
-  return <div className="pads"><div><button {...bind('steer', 1)} aria-label="Steer left">‹</button><button {...bind('steer', -1)} aria-label="Steer right">›</button></div><div><button {...bind('boost', 1)} className="bo">Boost</button><button {...bind('hand', 1)} className="hb">Slide</button><button {...bind('down', 1)} className="br">Brake</button><button {...bind('up', 1)} className="go">Gas</button></div></div>;
+  useEffect(() => () => input.release(), [input]);
+  const nearest = (e) => { let best, min = Infinity; for (const b of e.currentTarget.children) { const r = b.getBoundingClientRect(), d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom)); if (d < min) { min = d; best = b.dataset.k; } } return best; };
+  const light = (el) => { const on = new Set(input.fingers.values()); for (const b of el.children) b.toggleAttribute('data-on', on.has(b.dataset.k)); };
+  const side = (slide) => {
+    const up = (e) => { input.release(e.pointerId); light(e.currentTarget); };
+    return {
+      onPointerDown: (e) => { e.preventDefault(); input.press(e.pointerId, nearest(e)); light(e.currentTarget); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* finger already gone */ } },
+      onPointerMove: slide ? (e) => { if (input.fingers.has(e.pointerId)) { input.press(e.pointerId, nearest(e)); light(e.currentTarget); } } : undefined,
+      onPointerUp: up, onPointerCancel: up, onContextMenu: (e) => e.preventDefault(),
+    };
+  };
+  return <div className="pads"><div {...side(true)}><button data-k="left" aria-label="Steer left">‹</button><button data-k="right" aria-label="Steer right">›</button></div><div {...side(false)}><button data-k="boost" className="bo">Boost</button><button data-k="hand" className="hb">Slide</button><button data-k="down" className="br">Brake</button><button data-k="up" className="go">Gas</button></div></div>;
 }
 /** Two thumb sticks: left is climb and turn, right is tilt. */
 function Sticks({ input }) {
