@@ -7,7 +7,8 @@ Rally racing and cruising with friends, in the browser, with live voice chat.
 - FPV drone: any player can fly over the cars instead of driving, in races and cruises
 - Full screen and landscape on phones
 - Race (1 to 5 laps) or cruise (drift scores, join any time), up to 8 players per room
-- Boost earned by drifting, jumping and slipstreaming
+- Boost earned by drifting, jumping, slipstreaming, near misses, overtakes, clean laps and a perfect start
+- Solo goals: bronze, silver and gold lap times on every stage, and a ghost of your best lap to race (saved in the browser)
 - Public rooms or invite links, ready-up, host controls, text chat
 - Voice between everyone in the room: mute anyone, open mic or push-to-talk
 - Solo races against AI, no server needed
@@ -61,7 +62,7 @@ iPhones do not let websites go full screen or lock rotation, so the game turns i
 
 ## Code map
 
-- `frontend/src/sim`: tracks, physics, AI. No rendering, so it runs in Node tests. Add stages in `maps.js` (and `looks.js`), cars in `cars.js`; ids must also be listed in `backend/src/rooms.js`.
+- `frontend/src/sim`: tracks, physics, AI. No rendering, so it runs in Node tests. Add stages in `maps.js` (and `looks.js`), medal times in `medals.js`, cars in `cars.js`; ids must also be listed in `backend/src/rooms.js`.
 - `frontend/src/game`: Three.js rendering, sound, input. `frontend/src/net`: server connection and voice. `frontend/src/ui`: React screens.
 - `backend/src/rooms.js`: room and race rules. `backend/src/server.js`: socket events.
 - `tools/build_cars.py`: generates the car models in Blender. Each one is then compressed with `npx @gltf-transform/cli meshopt in.glb out.glb`.

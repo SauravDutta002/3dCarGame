@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useStore, bests } from '../store.js';
 import { MAPS } from '../sim/maps.js';
 import { net, connect, createRoom, joinRoom } from '../net/client.js';
-import { Segments, StagePicker, Gear, fmt } from './bits.jsx';
+import { Segments, StagePicker, Gear, MedalBoard } from './bits.jsx';
 
 export default function Home({ onSolo }) {
   const { profile, setProfile, solo, setSolo, net: status, rooms, loading } = useStore(), set = useStore.setState, online = status === 'online';
@@ -47,9 +47,10 @@ export default function Home({ onSolo }) {
       </div> : <div className="body">
         <StagePicker value={solo.map} onChange={(map) => setSolo({ map })} />
         {race ? <>
-          <p className="best">Your best lap here <b>{fmt(bests.get(solo.map))}</b></p>
+          <MedalBoard map={solo.map} ms={bests.get(solo.map)} />
           <div className="pair"><Segments label="Laps" value={solo.laps} onChange={(laps) => setSolo({ laps })} options={[1, 2, 3, 5].map((n) => [n, n])} /><Segments label="Rivals" value={solo.bots} onChange={(bots) => setSolo({ bots })} options={[0, 3, 5, 7].map((n) => [n, n])} /></div>
           <Segments label="Rival pace" value={solo.level} onChange={(level) => setSolo({ level })} options={[[0, 'Relaxed'], [1, 'Quick'], [2, 'Flat out']]} />
+          <Segments label="Race the ghost of your best lap" value={solo.ghost} onChange={(ghost) => setSolo({ ghost })} options={[[true, 'On'], [false, 'Off']]} />
         </> : <><Segments label="Take out" value={solo.role} onChange={(role) => setSolo({ role })} options={[['car', 'My car'], ['drone', 'FPV drone']]} />
           <p className="note">{solo.role === 'drone' ? 'Fly a drone and chase AI cars around the stage.' : 'Hold a slide to build a drift score. Sliding also fills your boost.'}</p></>}
       </div>}

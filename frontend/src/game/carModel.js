@@ -103,7 +103,12 @@ export class CarView {
     for (const [i, f] of this.flames.entries()) { f.visible = !!s.boosting; f.scale.set(1, 1, 0.7 + 0.5 * Math.abs(Math.sin(performance.now() * (0.031 + i * 0.013)))); }
     this.tail.emissiveIntensity = s.brk ? 1.6 : 0.25;
   }
-  dispose() { this.dead = true; for (const f of this.flames) { f.geometry.dispose(); f.material.dispose(); } this.root.removeFromParent(); this.decal.map.dispose(); for (const m of [this.paint, this.tail, this.decal]) m.dispose(); if (this.tag) { this.tag.material.map.dispose(); this.tag.material.dispose(); } }
+  /** Turns the whole car into a see-through blue shape. */
+  haunt() {
+    const m = (this.spook = new THREE.MeshLambertMaterial({ color: '#8fdcff', emissive: '#2c86b8', transparent: true, opacity: 0.34, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }));
+    this.ready.then(() => this.root.traverse((o) => { if (o.isMesh && !this.flames.includes(o)) { if (o.material === shared.Ink) o.visible = false; o.material = m; o.castShadow = o.receiveShadow = false; } }), () => {}); return this;
+  }
+  dispose() { this.spook?.dispose(); this.dead = true; for (const f of this.flames) { f.geometry.dispose(); f.material.dispose(); } this.root.removeFromParent(); this.decal.map.dispose(); for (const m of [this.paint, this.tail, this.decal]) m.dispose(); if (this.tag) { this.tag.material.map.dispose(); this.tag.material.dispose(); } }
 }
 
 /** The FPV quad, as other players see it. */

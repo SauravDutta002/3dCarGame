@@ -6,6 +6,8 @@ import { buildWorld, gridPose, locate } from '../src/sim/track.js';
 import { createCar, placeCar, stepCar } from '../src/sim/physics.js';
 import { createDrone, stepDrone } from '../src/sim/drone.js';
 import { botInput } from '../src/sim/bot.js';
+import { Recorder, Ghost } from '../src/sim/ghost.js';
+import { medalFor, nextMedal, targets } from '../src/sim/medals.js';
 
 const DT = 1 / 120;
 const only = process.env.MAP;
@@ -71,4 +73,13 @@ test('drone hovers, outruns every car, turns, and survives the ground', () => {
   const h = at(), y = h.y; run(h, {}, 4); assert.ok(Math.abs(h.y - y) < 0.1 && Math.hypot(h.vx, h.vz) < 0.1, 'holds position');
   const f = run(at(), { pitch: 1 }, 7), v = Math.hypot(f.vx, f.vz), best = Math.max(...CAR_IDS.map((i) => CARS[i].top)); console.log('drone', (v * 3.6) | 0, 'km/h, fastest car', (best * 3.6) | 0); assert.ok(v > best);
   assert.ok(run(at(), { yaw: 1 }, 0.5).yaw > 1.2); const d = run(at(), { lift: -1, pitch: 0.4 }, 9); assert.ok(d.y >= w.height(d.x, d.z) + 0.4 && Number.isFinite(d.y));
+});
+test('a recorded lap plays back where the car was, and knows its splits', () => {
+  const w = buildWorld('greenmoor', MAPS.greenmoor), c = placeCar(createCar(CARS.kestrel, {}), w, gridPose(w, 0)), r = new Recorder(), seen = []; c.prog -= w.length;
+  for (let t = 0; t < 20; t += DT) { stepCar(c, botInput(c, w, 0.95), DT, w); r.add(t * 1000, c, c.prog); seen.push([t * 1000, c.x, c.z, c.prog]); }
+  const g = new Ghost(JSON.parse(JSON.stringify(r.d))); let far = 0, late = 0; for (const [t, x, z, p] of seen.slice(600, -30)) { const q = g.pose(t); far = Math.max(far, Math.hypot(q.x - x, q.z - z)); late = Math.max(late, Math.abs(g.timeAt(p) - t)); }
+  console.log('ghost error', far.toFixed(2), 'm', late.toFixed(0), 'ms'); assert.ok(far < 1.2 && late < 90); assert.throws(() => new Ghost([1, 2])); assert.throws(() => new Ghost(null));
+});
+test('medals: faster laps never earn a worse medal', () => {
+  for (const id of MAP_IDS) { const [g, s, b] = targets(id); assert.ok(g < s && s < b); assert.equal(medalFor(id, g), 'gold'); assert.equal(medalFor(id, g + 1), 'silver'); assert.equal(medalFor(id, b), 'bronze'); assert.equal(medalFor(id, b + 1), null); assert.equal(medalFor(id, 0), null); assert.equal(nextMedal(id, 0).name, 'bronze'); assert.equal(nextMedal(id, b).name, 'silver'); assert.equal(nextMedal(id, s).name, 'gold'); assert.equal(nextMedal(id, g), null); }
 });

@@ -11,7 +11,7 @@ export const useStore = create((set) => ({
   profile,
   settings: load('dl.settings', { quality: touch ? 'low' : 'medium', paint: true, sfx: 0.6, voice: 1, ptt: false, camera: 0, full: true, blur: true }),
   touch,
-  solo: load('dl.solo', { mode: 'race', map: 'dustbone', laps: 2, bots: 5, level: 1, role: 'car' }),
+  solo: load('dl.solo', { mode: 'race', map: 'dustbone', laps: 2, bots: 5, level: 1, role: 'car', ghost: true }),
   net: 'idle', // idle | connecting | online | lost
   me: null, room: null, rooms: null, chat: [], toast: null,
   voice: { on: false, busy: false, error: null, talking: {}, muted: {}, link: {} },
@@ -24,4 +24,9 @@ export const useStore = create((set) => ({
 export const get = useStore.getState, set = useStore.setState;
 let timer;
 export function toast(text, ms = 3200) { clearTimeout(timer); set({ toast: text }); timer = setTimeout(() => set({ toast: null }), ms); }
+export const ghosts = {
+  get: (map) => { try { return JSON.parse(localStorage.getItem('dl.ghost.' + map)); } catch { return null; } },
+  /** Keeps the quickest recorded lap of each stage. */
+  offer: (map, g) => { const old = ghosts.get(map); if (!old?.t || g.t < old.t) save('dl.ghost.' + map, g); },
+};
 export const bests = { get: (map) => load('dl.best', {})[map] || 0, set: (map, t) => save('dl.best', { ...load('dl.best', {}), [map]: t }) };

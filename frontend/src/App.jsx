@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useStore, get, set, toast, bests } from './store.js';
+import { useStore, get, set, toast, bests, ghosts } from './store.js';
+import { medalFor } from './sim/medals.js';
 import { Game } from './game/Game.js';
 import { net, send, tell, voice, toggleMic, pushToTalk } from './net/client.js';
 import { useShape } from './immersive.js';
@@ -23,13 +24,13 @@ export default function App() {
           if (a === 'menu') { if (get().screen === 'drive') set({ paused: !get().paused }); } else if (a === 'mic') { if (get().room) toggleMic(); } else if (a === 'ptt') pushToTalk(down);
           else if (a === 'chat' && get().room) dispatchEvent(new Event('dl-chat')); else if (a === 'camera') get().setSettings({ camera: g.settings.camera });
         },
-        onLap: (n, t) => { const s = get().session; if (s.kind === 'net') tell('lap', n); const b = bests.get(s.map); if (!b || t < b) { bests.set(s.map, t); s.pb = t; if (b) toast('New best lap'); } },
+        onLap: (n, t, rec) => { const s = get().session; if (s.kind === 'net') tell('lap', n); if (rec) ghosts.offer(s.map, rec); const b = bests.get(s.map); if (!b || t < b) { bests.set(s.map, t); s.pb = t; const won = medalFor(s.map, t); if (won && won !== medalFor(s.map, b)) { s.medal = won; toast(`${won[0].toUpperCase()}${won.slice(1)} medal!`); } else if (b) toast('New best lap'); } },
         onDrift: (v) => { if (get().session?.kind === 'net') tell('drift', v); },
         onFinish: (time) => {
           const s = get().session; if (s.kind !== 'solo') return;
           setTimeout(() => {
             if (get().session !== s || !g.world) return; const L = g.world.length * s.laps, now = g.now() - s.startAt;
-            const rows = g.standings().map((r) => ({ id: r.id, name: r.name, me: r.me, best: r.me ? g.lapBest : 0, time: r.me ? time : r.fin || (now * (L + 20)) / Math.max(L * 0.1, r.prog), est: !r.me && !r.fin })).sort((a, b) => a.time - b.time); set({ result: { rows, best: s.pb } });
+            const rows = g.standings().map((r) => ({ id: r.id, name: r.name, me: r.me, best: r.me ? g.lapBest : 0, time: r.me ? time : r.fin || (now * (L + 20)) / Math.max(L * 0.1, r.prog), est: !r.me && !r.fin })).sort((a, b) => a.time - b.time); set({ result: { rows, best: s.pb, medal: s.medal, lap: g.lapBest } });
           }, 1800);
         },
       });
@@ -48,7 +49,7 @@ export default function App() {
     set({ session, screen: 'drive', hud: null, result: null, paused: false }); game.offset = session.kind === 'net' ? net.offset : 0;
     try { await game.start(session); } catch (e) { console.error(e); toast('Could not load the cars. Check your connection.'); if (session.kind === 'solo') set({ screen: 'home' }); }
   }, [game]);
-  const startSolo = useCallback(() => { const { solo: s, profile: p } = get(); begin({ kind: 'solo', ...s, role: s.mode === 'cruise' ? s.role : 'car', profile: { ...p, name: '' }, slot: s.mode === 'race' ? s.bots : 0, startAt: Date.now() + (s.mode === 'race' ? 4600 : 0) }); }, [begin]);
+  const startSolo = useCallback(() => { const { solo: s, profile: p } = get(); begin({ kind: 'solo', ...s, role: s.mode === 'cruise' ? s.role : 'car', ghost: s.mode === 'race' && s.ghost ? ghosts.get(s.map) : null, profile: { ...p, name: '' }, slot: s.mode === 'race' ? s.bots : 0, startAt: Date.now() + (s.mode === 'race' ? 4600 : 0) }); }, [begin]);
 
   // the room's phase drives what is on screen
   const mine = room?.players.find((p) => p.id === me), live = !!mine?.driving && ['countdown', 'racing', 'cruise', 'results'].includes(room.phase);

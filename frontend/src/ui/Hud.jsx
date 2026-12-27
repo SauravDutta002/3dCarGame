@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore, bests } from '../store.js';
 import { MAPS } from '../sim/maps.js';
 import { tell, leaveRoom } from '../net/client.js';
-import { TrackMap, fmt, ord } from './bits.jsx';
+import { TrackMap, Medal, fmt, ord } from './bits.jsx';
+import { nextMedal } from '../sim/medals.js';
 import { Person, Chat, MicButton } from './Room.jsx';
 
 const GRADE = { 1: 'Hairpin', 2: 'Tight', 3: 'Medium', 4: 'Open', 5: 'Fast', 6: 'Flat out' };
@@ -56,11 +57,14 @@ function Pit({ h, session, fly, race, touch, isNet, room, me, game, onAgain, onE
       <dl>{fly ? <div><dt>Height</dt><dd>{h.alt} m</dd></div> : race ? <><div><dt>Position</dt><dd>{pos}/{h.order.length}</dd></div><div><dt>Lap</dt><dd>{h.lap}/{h.laps}</dd></div><div><dt>Time</dt><dd>{fmt(h.time)}</dd></div></> : <div><dt>Best drift</dt><dd>{h.drift.best.toLocaleString()}</dd></div>}{record > 0 && !fly && <div><dt>Your record</dt><dd>{fmt(record)}</dd></div>}</dl></aside>}
   </div>;
 }
-function Results({ rows, onAgain, onExit, net, host, best }) {
-  const mine = rows.findIndex((r) => r.me);
-  return <div className="results" role="dialog" aria-label="Results"><h2>{mine >= 0 && rows[mine].time ? `You finished ${ord(mine + 1)}` : 'Race over'}</h2>{best && <p className="pb">New best lap, {fmt(best)}</p>}
+const PAPER = ['#efb821', '#ff5a3c', '#4fd0ff', '#a6dc5a', '#fffaf0'];
+const Confetti = () => <div className="confetti" aria-hidden="true">{Array.from({ length: 46 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, background: PAPER[i % 5], animationDelay: `${(i * 0.23) % 2.2}s`, animationDuration: `${2.4 + ((i * 7) % 10) / 6}s` }} />)}</div>;
+function Results({ rows, onAgain, onExit, net, host, best, medal, lap, map }) {
+  const mine = rows.findIndex((r) => r.me), next = !net && nextMedal(map, bests.get(map));
+  return <>{(medal || (mine === 0 && rows.length > 1 && rows[0].time > 0)) && <Confetti />}<div className="results" role="dialog" aria-label="Results"><h2>{mine >= 0 && rows[mine].time ? (rows.length > 1 ? `You finished ${ord(mine + 1)}` : 'Stage complete') : 'Race over'}</h2>{medal ? <p className="award"><Medal kind={medal} /><span><b>{medal[0].toUpperCase() + medal.slice(1)} medal</b>New best lap, {fmt(best)}</span></p> : best && <p className="pb">New best lap, {fmt(best)}</p>}
+    {next && lap > 0 && <p className="goal">{((bests.get(map) - next.ms) / 1000).toFixed(2)} s off the {next.name} medal ({fmt(next.ms)})</p>}
     <table><thead><tr><th>Pos</th><th>Driver</th><th>Time</th><th>Best lap</th></tr></thead><tbody>{rows.map((r, i) => <tr key={r.id} className={r.me ? 'me' : ''}><td>{r.time ? i + 1 : '–'}</td><td>{r.name}</td><td>{r.time ? (r.est ? '~' : '') + fmt(r.time) : 'Did not finish'}</td><td>{r.best ? fmt(r.best) : ''}</td></tr>)}</tbody></table>
-    <div className="row">{net ? host ? <button className="sign" onClick={() => tell('lobby')}>Back to lobby</button> : <p>Back to the lobby in a moment</p> : <><button className="sign" onClick={onAgain}>Race again</button><button className="plain" onClick={onExit}>Back to garage</button></>}</div></div>;
+    <div className="row">{net ? host ? <button className="sign" onClick={() => tell('lobby')}>Back to lobby</button> : <p>Back to the lobby in a moment</p> : <><button className="sign" onClick={onAgain}>Race again</button><button className="plain" onClick={onExit}>Back to garage</button></>}</div></div></>;
 }
 export default function Hud({ game, onAgain, onExit, onResume }) {
   const { hud: h, session, room, me, touch, result, paused, chat, voice } = useStore(), set = useStore.setState, isNet = session?.kind === 'net', [typing, setTyping] = useState(false), [, tick] = useState(0), box = useRef();
@@ -73,10 +77,12 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
     <div className={`hud ${paused && !rows ? 'held' : ''} ${isNet ? 'multi' : ''}`} ref={box}>
       <div className="tl"><button className="icon dark" aria-label="Pause and options" onClick={() => set({ paused: true })}>☰</button>
         {fly ? <div className="pos"><p>{race ? <>Leader<br /><time>{h.order[0]?.name || '–'}</time></> : <>FPV drone<br /><time>{session.kind === 'solo' ? 'Solo' : 'Live'}</time></>}</p></div> : race ? <div className="pos"><strong>{pos}<small>/{h.order.length}</small></strong><p>Lap {h.lap}/{h.laps}<br /><time>{fmt(h.time)}</time></p></div> : <div className="pos"><p>Best drift<br /><time>{h.drift.best.toLocaleString()}</time></p></div>}</div>
+      {!fly && race && (h.gap?.front || h.gap?.back || h.split != null) && !rows && <ul className="gaps">{h.split != null && <li className={h.split <= 0 ? 'up' : 'down'}><b>{h.split <= 0 ? '−' : '+'}{Math.abs(h.split).toFixed(2)}</b>your best</li>}{h.gap?.front && <li><b>{h.gap.front.s.toFixed(1)} s</b>to {h.gap.front.name}</li>}{h.gap?.back && <li className="behind"><b>{h.gap.back.s.toFixed(1)} s</b>{h.gap.back.name} behind</li>}</ul>}
+      {!rows && h.feed?.length > 0 && <ol className="feed" role="status">{h.feed.map((f) => <li key={f.id}><b>{f.text}</b>{f.note && <span>{f.note}</span>}</li>)}</ol>}
       {!fly && !rows && <PaceNote next={h.next} jump={h.jump} />}
       <div className="tr"><TrackMap id={session.map} w={30} className="mini">{h.dots.slice().reverse().map((d, i) => <circle key={i} cx={-d.x} cy={-d.z} r={d.me ? 38 : 28} className={d.me ? 'me' : ''} />)}</TrackMap>
         {isNet && room && <ul className="crew">{room.players.map((p) => <Person key={p.id} p={p} me={me} host={room.host} compact />)}</ul>}{isNet && <MicButton small={touch} />}</div>
-      {h.count > 0 && h.count <= 3 && <div className="count" key={h.count}>{h.count}</div>}{h.count > 3 && <div className="hold">Get ready</div>}{h.count === 0 && <div className="count go">Go</div>}
+      {h.count > 0 && h.count <= 3 && <div className="count" key={h.count}>{h.count}</div>}{h.count > 3 && <div className="hold">Get ready<small>Hit the gas right on Go for a perfect start</small></div>}{h.count === 0 && <div className="count go">Go</div>}
       {msg && h.count < 0 && !h.finished && <div className="warn" role="alert"><b>{msg}</b><span>{touch ? 'Use the menu to get back on the road' : 'Press R to get back on the road'}</span></div>}
       {h.finished > 0 && !rows && <div className="warn fin"><b>Finished {ord(pos)}</b><span>Waiting for the others</span></div>}
       {h.drift && (h.drift.cur > 40 || h.drift.last > 0) && <div className={`drift ${h.drift.cur > 40 ? '' : 'done'}`}>{(h.drift.cur > 40 ? h.drift.cur : h.drift.last).toLocaleString()}</div>}
@@ -88,7 +94,7 @@ export default function Hud({ game, onAgain, onExit, onResume }) {
       {isNet && <div className="talkbox">{typing ? <Chat autoFocus onDone={() => setTyping(false)} /> : recent.map((m) => <p key={m.at + m.id}><b>{m.name}</b> {m.text}</p>)}</div>}
       {!race && isNet && room && room.players.some((p) => p.drift) && <ol className="board">{[...room.players].filter((p) => p.drift).sort((a, b) => b.drift - a.drift).slice(0, 4).map((p) => <li key={p.id}>{p.name} <b>{p.drift.toLocaleString()}</b></li>)}</ol>}
       {touch && !rows && (fly ? <Sticks input={game.input} /> : <TouchPad input={game.input} />)}
-      {rows && <Results rows={rows} best={result?.best} net={isNet} host={room?.host === me} onAgain={onAgain} onExit={onExit} />}
+      {rows && <Results rows={rows} best={result?.best} medal={isNet ? null : result?.medal} lap={result?.lap} map={session.map} net={isNet} host={room?.host === me} onAgain={onAgain} onExit={onExit} />}
       {paused && !rows && <Pit h={h} session={session} fly={fly} race={race} touch={touch} isNet={isNet} room={room} me={me} game={game} onAgain={onAgain} onExit={onExit} onResume={onResume} />}
     </div>
   );
